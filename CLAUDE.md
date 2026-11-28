@@ -68,7 +68,7 @@ The coach skill passes this process to the worker in its composed dispatch promp
 
 ## Releases
 
-A release follows the skill `gvt-dev:release-plugin`, through the worker process above. The release commit does not go straight to `main`:
+A release follows the skill `gvt-dev:release-plugin`, through the worker process above. The skill tells a session in a git worktree to release from a fresh clone. That does not apply here: the release commit reaches `main` through the final pull request, not through a checkout of `main`, so the worker runs the steps in this repository in its own worktree. Observed at the v0.8.1 release; GenvidTechnologies/claude-code-plugin-gvt-dev#1152 asks the skill to say so. The release commit does not go straight to `main`:
 
 1. Compare `GVT_DEV_REF` in `.github/workflows/ci.yml` with the newest gvt-dev tag: `git ls-remote --tags --refs --sort=-v:refname https://github.com/GenvidTechnologies/claude-code-plugin-gvt-dev.git "v*" | head -1`. The `--sort=-v:refname` puts `v4.49.0` before `v4.5.0`. The tag list of the GitHub API does not promise a version order. When the two differ, bump `GVT_DEV_REF` first, on its own side branch (see "Run tests and validate").
 2. List the shipped changes since the last tag: `git log --oneline <last tag>..origin/main -- plugin/cli plugin/hooks plugin/skills`. Compare the list with `[Unreleased]` in `plugin/CHANGELOG.md`, and add an entry for each change a consumer can see that has none.

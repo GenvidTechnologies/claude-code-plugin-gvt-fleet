@@ -1,6 +1,8 @@
 // `wrap`: prove the issue's work is merged, remove its worktree and branch, then release the claim.
 // It is built from the primitives of worktrees.mjs and claims.mjs. The claim is released last, and only after the
 // proof passed and the branch is gone or deleted. It never passes `discard` to anything, and it tells `finishWorktree` to ignore a discard consent left on the claim (`noDiscard`).
+// The one consent it passes is `consentProvenTip` (#142): claude rm's --discard-unpushed value, back to claude rm, only for the
+// issue-branch tip that a merged pull request has as its head (see removeWorktree and decision record 0026).
 //
 // Every run observes the disk first and starts at the step that is still open, so a rerun after any stop is safe:
 //   A  live tree: a running session, a registered folder, or a folder with more than a lone .git file
@@ -11,7 +13,9 @@
 import { releaseClaim } from './claims.mjs';
 import { decideProof } from './merge-proof.mjs';
 import {
+  deleteHookFile,
   finishWorktree,
+  holdersHint,
   findPullRequest,
   nothingToLose,
   observe,
@@ -27,7 +31,11 @@ const NOT_REQUIRED = 'not-required';
 
 const refusedHint = (key) =>
   `merge the pull request first, or push the work. To drop it, use gvt-fleet worktree remove ${key} --discard, then gvt-fleet release ${key}`;
-const againHint = (key) => `close them, then run gvt-fleet wrap ${key} again`;
+// The hints after the proof passed name no merge, push or --discard, and ask to close holders only when some were found (#126).
+const againHint = (key, holders) => holdersHint(holders, `run gvt-fleet wrap ${key} again`);
+const passedHint = (key) =>
+  `the safety check passed, so nothing needs merging, pushing or discarding. Fix what the reason names, then run gvt-fleet wrap ${key} again`;
+const unsafeHint = (key) => `the coordinator removes only a plain folder. Look at it, fix it, then run gvt-fleet wrap ${key} again`;
 
 /** A, B, C or D, from one observation. */
 function classify(o) {
@@ -167,7 +175,7 @@ export async function wrapWorker(deps, a, policy) {
   // Step 0: observe.
   const o = await observe(deps, t);
   if (o.agentsError) return out('failed', { reason: `cannot read claude agents: ${o.agentsError}`, hint: `run gvt-fleet wrap ${key} again` });
-  if (o.folder.unsafe) return out('refused', { reason: o.folder.unsafe, hint: refusedHint(key) });
+  if (o.folder.unsafe) return out('refused', { reason: o.folder.unsafe, hint: unsafeHint(key) });
 
   // Step 1: classify.
   const cls = classify(o);
@@ -207,7 +215,7 @@ export async function wrapWorker(deps, a, policy) {
 
   // Steps 3 and 4: the worktree and the branch, inside the primitive.
   if (cls === 'A') {
-    const r = await removeWorktree(deps, { claims, key, reposDir, requireMerged, requireClosing, closingPrs, readClosingPrs, readIssueRefs, defaultBranch, branchRecord, stateDir, deleteWithProof: true });
+    const r = await removeWorktree(deps, { claims, key, reposDir, requireMerged, requireClosing, closingPrs, readClosingPrs, readIssueRefs, defaultBranch, branchRecord, stateDir, deleteWithProof: true, consentProvenTip: requireMerged });
     info = {
       pushedBranch: r.pushedBranch ?? null, pr: r.pr ?? null, proofs: r.proofs?.length ? r.proofs : info.proofs, otherBranches: r.otherBranches ?? [],
       checkedOutBranch: r.checkedOutBranch ?? null,
@@ -218,7 +226,7 @@ export async function wrapWorker(deps, a, policy) {
       if (r.problems) return refuseProof(r.problems);
       markProven();
       steps.worktree = 'refused';
-      return out('refused', { reason: r.reason, hint: refusedHint(key) });
+      return out('refused', { reason: r.reason, hint: passedHint(key) });
     }
     if (r.status === 'failed') {
       steps.worktree = 'failed';
@@ -227,7 +235,7 @@ export async function wrapWorker(deps, a, policy) {
     markProven();
     if (r.status === 'half-removed') {
       steps.worktree = 'half-removed';
-      return out('half-removed', { holders: r.holders, holderSource: r.holderSource, removalAttempts: r.removalAttempts, reason: r.output, hint: againHint(key) });
+      return out('half-removed', { holders: r.holders, holderSource: r.holderSource, removalAttempts: r.removalAttempts, reason: r.output, hint: againHint(key, r.holders) });
     }
     steps.worktree = 'removed';
     steps.branch = r.branchStep;
@@ -241,11 +249,11 @@ export async function wrapWorker(deps, a, policy) {
     if (r.notes?.length) extras.notes = r.notes;
     if (r.status === 'refused' || r.status === 'failed') {
       steps.worktree = r.status;
-      return out(r.status, { reason: r.reason, hint: r.status === 'refused' ? refusedHint(key) : `run gvt-fleet wrap ${key} again` });
+      return out(r.status, { reason: r.reason, hint: r.status === 'refused' ? passedHint(key) : `run gvt-fleet wrap ${key} again` });
     }
     if (r.status === 'held') {
       steps.worktree = 'held';
-      return out('held', { reason: r.reason, holders: r.holders, holderSource: r.holderSource, removalAttempts: r.removalAttempts, hint: againHint(key) });
+      return out('held', { reason: r.reason, holders: r.holders, holderSource: r.holderSource, removalAttempts: r.removalAttempts, hint: againHint(key, r.holders) });
     }
     const touched = r.steps.folder === 'deleted' || r.steps.rm === 'done' || r.steps.prune === 'done';
     steps.worktree = touched ? 'removed' : 'gone';
@@ -256,6 +264,10 @@ export async function wrapWorker(deps, a, policy) {
   } else {
     steps.worktree = 'gone';
     steps.branch = 'gone';
+    // Nothing on disk and the proof passed (or was earlier, or not required): the worker's hook file goes too, as on the
+    // `nothing` path of removeWorktree, so `status` drops the row (#147). A failed delete is a note, not a failure.
+    const hookNote = deleteHookFile(stateDir, key, t);
+    if (hookNote) extras.notes = [...(extras.notes ?? []), hookNote];
   }
 
   // Step 5: the marker, so that a rerun after a failed release skips the proof.

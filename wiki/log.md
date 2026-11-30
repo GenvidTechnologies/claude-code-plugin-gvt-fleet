@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-11-30
+
+* **Update**: `wiki/coordinator/coach-skill-contract.md` (#165). The table gets a third column, "Listed, not read by the skill", for the keys that the CLI prints and the coach skill does not read: `questions` (#39), `now[].conflict` (#132) and the keys of `worktree finish`. The second column now equals the skill's own table, which the new `R223` tests check; `wrap` lists `branchRecord`, and its bullet says when the key is present (#114). Rule 2 says that the number goes up for a change to a key of the second column, and rule 4 describes the columns and the test. No `raw/` capture drove this run: the source is issue #165.
+
 ## 2026-11-28
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #212). The "Set road block" recipe passes `--apply`, says that a run without it is a dry run that writes nothing and exits 0, and uses that dry run as the preview of the write. Required fields says that an issue that proposes git commands for a worker step checks each command against the states that the step can meet, not only the observed case. No `raw/` capture drove this run: the source is the triage of #212.

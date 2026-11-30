@@ -73,7 +73,6 @@ Stop at once, and run no other command, when any of these is true. Give the coac
 |---|---|
 | The command does not start (node is missing, or the plugin's CLI file is missing), or the exit code is not 0 and not 2 | The preflight failed: the coordinator cannot run. Show the exit code and stderr. |
 | The exit code is 2 | The workspace configuration is invalid, or this folder is not a gvt-fleet workspace: when stderr says that `config/repos.json` cannot be read, the coach did not start Claude Code at the root of a workspace. Show stderr. |
-| The output is not JSON, or has no `coach` key | The plugin's CLI does not match this skill. Update or reinstall the plugin, then run the skill again. |
 | `coach.contract` is not `2` | This skill was written for contract 2 and the plugin's CLI reports another number. Update or reinstall the plugin so that they match. |
 
 Keep `coach.workspaceRepo` (`owner/name`) for the later steps.
@@ -103,7 +102,6 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 - The rows are the entries of `workers` (issue workers) and of `tasks` (task workers). Keep the order of each array. `status` sorts each one `needs-you`, then `rate-limited`, then the rest. Show the rows of both arrays in the groups below. Within a group, show the `workers` rows first, then the `tasks` rows.
 - Mark every `tasks` row as a task. Its `key` is the task id, and it stands in place of an issue title: a task has no issue.
-- When the `tasks` key is missing, the CLI does not report task workers. Say that task workers are not reported, and show `workers` alone. A missing key is not the same as `[]`.
 - For each row with `state` `needs-you`, show `key`, `reason` and `detail` (the worker's last message or question). The coach can answer without attaching. Show `session.shortId` so that the coach can attach.
 - Show `rate-limited` rows next, then the others, with `key`, `state` and `reason`.
 - Wrap-up candidates are the rows where `session.agentsState` is `done`, `failed` or `stopped`, and the `workers` rows where `issue.state` is `closed`. Show them in their own list. Beside each candidate, show `detail` when it is not null: the worker's last message, which can end with the number of a pull request that waits for review. A candidate whose `session.agentsState` is `done` and whose `lease.state` is `held` can be a worker that waits between its turns (see "Is a worker running"). Beside each `workers` candidate, show `issue.title` and every entry of `issue.closingPrs` (`number`, `state`, `headRefName`). `issue` is null when the issue is not in the cache; say so and suggest `sync`. Beside each `tasks` candidate, show its task id and say that it is a task. A task needs no merged pull request to be wrapped.
@@ -126,15 +124,12 @@ The coordinator puts each open issue in one class: Now, Next or Later. The class
 
 **Untriaged.** Show the untriaged issues, from the `untriaged` key of the same output. An issue without the triaged label is never ready, so it is not in the ready list. Show one line per entry: `repo`, `count`, and `onlyReason` (how many of those issues the triaged label alone would make ready). Mark the entry whose `repo` is `coach.workspaceRepo`. When `coach.workspaceRepo` is null, mark none.
 
-- The `untriaged` key is missing: the CLI is older than this skill's list. Say that the untriaged summary is not reported. Offer no triage pass. A missing key is not the same as `[]`.
 - `untriaged` is `[]`: say that no issue is untriaged. Offer no triage pass.
 - `untriaged` has entries: after the summary, offer the triage pass (see "Triage pass"). Run nothing until the coach names the repositories.
 
 **Next.** Show one line `repo: count` for each entry of `next[]`. When `next` is `[]`, say that no issue is Next.
 
 Then say how many entries `ready` has, and that the coach can ask for the list of one class (see "Classes").
-
-When the `now` key or the `next` key is missing, the CLI is older than this skill's groups. Say that the Now and Next groups are not reported. Instead of the Now and Next groups, show each entry of `ready` with `key` and `title`, as an older version of this skill did. List the issues of `coach.workspaceRepo` separately, or mark them, with the same `--allow-self` note. Show the untriaged summary as above. A missing key is not the same as `[]`.
 
 ### 4. Start the watch
 
@@ -186,7 +181,6 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 Show each entry of `issues` with `key`, `title`, and "ready" or "not ready". Mark the entries whose repository (the part of `key` before `#`) is `coach.workspaceRepo`. The list holds the open issues of that class, ready or not.
 
-- Exit 0 and the `issues` key is missing: the class list is not reported. Say so.
 - Exit 64: a wrong argument, for example a class that is not known. Show stderr.
 - Exit 1 or 2: as for `ready` in the overview. Show stderr.
 
@@ -218,7 +212,7 @@ The coordinator's `watch` command reads the same view as `status`, once per poll
 
 ### Is a worker running
 
-Decide from a `status` result. The rows are the entries of `workers` and of `tasks` (the task workers). When the `tasks` key is missing, the CLI does not report task workers; use `workers` alone.
+Decide from a `status` result. The rows are the entries of `workers` and of `tasks` (the task workers).
 
 - No row: no worker is running.
 - `agents.ok` is false: the sessions are not known, and every row has `session` null. Count every row as running.
@@ -616,7 +610,7 @@ Every command uses the same codes. The table says what the skill does for each o
 
 ## The contract
 
-This skill was written for `coach.contract: 2`. The preflight refuses any other number. The canonical list of keys is `wiki/coordinator/coach-skill-contract.md` in the repository of this plugin, next to the CLI's source. The skill reads only these keys. A key that is missing from the output means "not reported". Report it that way. Do not read it as an empty value.
+This skill was written for `coach.contract: 2`. The preflight refuses any other number. The canonical list of keys is `wiki/coordinator/coach-skill-contract.md` in the repository of this plugin, next to the CLI's source. A test there compares the table below with the keys that page says the skill reads. The skill reads only these keys. A key that is missing from the output means "not reported". Report it that way. Do not read it as an empty value.
 
 | Command | Keys read |
 |---|---|
@@ -632,8 +626,4 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 | `worktree remove` | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` |
 | `release` | `status`, `reason` |
 
-The skill reads `branchRecord` from the `wrap` result for rule 5. When it is missing, report it as not reported, as for any other key. For a task it is always absent.
-
-The skill reads `checkedOutBranch`, `steps.worktree`, `steps.branch`, `otherBranches` and `pushedBranch` after every `wrap` result, for the report of what is left (see "What is left"). `checkedOutBranch` is always present on a `wrap` result of a CLI that has it; an older CLI leaves it out, and the skill then says nothing about it. Before `wrap`, the skill reads the `detail` of the worker's `status` row for the follow-ups. These are added reads, so the contract number stays the same.
-
-The `dispatch` row covers both forms. On a `dispatch --task` run, `key` is the task id once the coordinator has made it, or `owner/name@<slug>` on a refusal made before that. On a `wrap` run for a task id, `steps.proof` is `not-required`. These are added keys and values, so the contract number stays the same.
+The `dispatch` row covers both forms, `dispatch <ref>` and `dispatch --task`.

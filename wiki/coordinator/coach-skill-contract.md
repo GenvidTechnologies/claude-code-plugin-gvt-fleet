@@ -14,25 +14,26 @@ The coach skill drives `gvt-fleet` and reads its JSON output. This section lists
 Rules:
 
 1. The skill runs each command with `--json` and reads stdout only. Errors and warnings go to stderr.
-2. The contract number is `coach.contract` in the output of `check-config --json`. It comes from `COACH_CONTRACT` in `plugin/cli/lib/dispatch.mjs` and is now 2. The number goes up when a key in the table below is removed, renamed, or changes type or meaning. A coach skill refuses any number other than the one it was written for. Adding a key never raises the number. A skill that reads a key added after the contract it was written for treats a missing key as "not reported". A missing key is not the same as an empty array. See [ADR 0008](../decisions/0008-add-coach-keys-without-a-new-contract-number.md).
+2. The contract number is `coach.contract` in the output of `check-config --json`. It comes from `COACH_CONTRACT` in `plugin/cli/lib/dispatch.mjs` and is now 2. The number goes up when a key in the second column of the table below is removed from the output, renamed, or changes type or meaning. A coach skill refuses any number other than the one it was written for. Adding a key never raises the number. A skill that reads a key added after the contract it was written for treats a missing key as "not reported". A missing key is not the same as an empty array. See [ADR 0008](../decisions/0008-add-coach-keys-without-a-new-contract-number.md).
 3. `test/coach-contract.test.mjs` pins these keys, with one test for each command. To change a key, change that test, this section and the contract number together.
+4. The second column is the skill's own table, "The contract" in `plugin/skills/coach/SKILL.md`, key for key. The `R223` tests in `test/contract-tables.test.mjs` compare the two command by command, and fail when a key is in one only (#165). The third column lists keys that the CLI prints and the skill does not read: a key added for a later version of the skill, or one that the skill stopped reading while the CLI still prints it. The test ignores the third column. When the skill starts to read such a key, move it to the second column in the same change as the skill.
 
 A key is in the contract when the skill reads it in some outcome. It need not appear in every outcome.
 
-| Command | Keys the skill reads |
-|---|---|
-| [`check-config`](reading.md#gvt-fleet-check-config) | `coach.contract`, `coach.workspaceRepo` |
-| [`sync`](reading.md#gvt-fleet-sync) | `errors`, `stopped.reason`, `stopped.resetAt` |
-| [`status`](workers.md#gvt-fleet-status) | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `questions`, `worktree`, `lease.state`, `session.agentsState`, `session.shortId`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].questions`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].session.agentsState`, `tasks[].session.shortId` |
-| [`watch`](workers.md#gvt-fleet-watch) | `event`, `key`, `reason`, `detail`, `since`, `questions`, `cursor`, `polls`, `agentsErrors` |
-| [`ready`](reading.md#gvt-fleet-ready) | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `now[].conflict`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready` |
-| [`why`](reading.md#gvt-fleet-why) | `ready`, `reasons` |
-| [`dispatch`](workers.md#gvt-fleet-dispatch) | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` |
-| [`worktree remove`](worktrees.md#gvt-fleet-worktree-remove) | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` |
-| [`worktree finish`](worktrees.md#gvt-fleet-worktree-finish) | `status`, `reason`, `holders`, `hint` |
-| [`release`](claims.md#gvt-fleet-release) | `status`, `reason` |
-| [`class`](classes.md#gvt-fleet-class) | `status`, `class`, `previous`, `reason` |
-| [`wrap`](worktrees.md#gvt-fleet-wrap) | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing` |
+| Command | Keys the skill reads | Listed, not read by the skill |
+|---|---|---|
+| [`check-config`](reading.md#gvt-fleet-check-config) | `coach.contract`, `coach.workspaceRepo` | |
+| [`sync`](reading.md#gvt-fleet-sync) | `errors`, `stopped.reason`, `stopped.resetAt` | |
+| [`status`](workers.md#gvt-fleet-status) | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.shortId`, `lease.state`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].session.agentsState`, `tasks[].session.shortId` | `questions`, `tasks[].questions` (#39) |
+| [`watch`](workers.md#gvt-fleet-watch) | `event`, `key`, `reason`, `detail`, `since`, `cursor`, `polls`, `agentsErrors` | `questions` (#39) |
+| [`ready`](reading.md#gvt-fleet-ready) | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready` | `now[].conflict` (#132) |
+| [`class`](classes.md#gvt-fleet-class) | `status`, `class`, `previous`, `reason` | |
+| [`why`](reading.md#gvt-fleet-why) | `ready`, `reasons` | |
+| [`dispatch`](workers.md#gvt-fleet-dispatch) | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` | |
+| [`wrap`](worktrees.md#gvt-fleet-wrap) | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord` | |
+| [`worktree remove`](worktrees.md#gvt-fleet-worktree-remove) | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` | |
+| [`release`](claims.md#gvt-fleet-release) | `status`, `reason` | |
+| [`worktree finish`](worktrees.md#gvt-fleet-worktree-finish) | | `status`, `reason`, `holders`, `hint` (the skill has not run `worktree finish` since 0.2.0) |
 
 When each key is present:
 
@@ -46,4 +47,4 @@ When each key is present:
 - `worktree remove`: `problems` appears on `refused`. `holders` and `hint` appear on `half-removed`. `nothing` is `true` when nothing was left to remove. `pushedBranch` is the name of the issue branch on the remote, or null (the issue branch is absent, or no check ran). `pr` is the pull request that proves the work, `{number, state, mergedAt, headSha}`, or null when no lookup ran or none was found. `proofs` is `[{branch, pr}]`, the merged pull requests that proved the work under `--require-merged`, and `[]` otherwise. `otherBranches` (`[{branch, tip}]`, pushed branches the worktree checked out) is not in the contract: the skill does not read it. `branchRecord` is `{recorded, dropped, warning?}`.
 - `worktree finish`: `holders` and `hint` appear on `held`.
 - `class`: `status` is `changed`, `noop`, `refused` or `failed`. `class` is the requested class and `previous` the class before the change (`now`, `next` or `later`). `reason` appears only on `refused` and `failed`.
-- `wrap`: `steps` is always present, as `{proof, worktree, branch, claim}`. `steps.proof` is `not-required` for a task on every outcome. `problems` appears on `refused` when the proof failed. `reason` appears on every status except `wrapped`. `holders` appears on `half-removed` and `held`. `hint` appears on every status except `wrapped`. `nothing` is `true` on a `wrapped` run that found nothing to do. `pushedBranch`, `pr`, `proofs` and `otherBranches` have the meaning and defaults given for `worktree remove`. `checkedOutBranch` is `{branch, tip, kept}` when the worktree had a branch checked out that is not the issue branch or the task branch, and is null when HEAD is that branch, when HEAD is detached, and when no worktree was there to check. A skill run against an older CLI finds it missing.
+- `wrap`: `steps` is always present, as `{proof, worktree, branch, claim}`. `steps.proof` is `not-required` for a task on every outcome. `problems` appears on `refused` when the proof failed. `reason` appears on every status except `wrapped`. `holders` appears on `half-removed` and `held`. `hint` appears on every status except `wrapped`. `nothing` is `true` on a `wrapped` run that found nothing to do. `pushedBranch`, `pr`, `proofs` and `otherBranches` have the meaning and defaults given for `worktree remove`. `checkedOutBranch` is `{branch, tip, kept}` when the worktree had a branch checked out that is not the issue branch or the task branch, and is null when HEAD is that branch, when HEAD is detached, and when no worktree was there to check. A skill run against an older CLI finds it missing. `branchRecord` is `{recorded, dropped, warning?}`, as for `worktree remove`, on an issue run once the proof passed: for a live worktree `removeWorktree` writes it, and for the other states `wrap` writes it before it removes anything (`plugin/cli/lib/wrap.mjs`). It is absent on a run that stopped before that point, and for a task. The skill reads it for its rule 5 (#114).

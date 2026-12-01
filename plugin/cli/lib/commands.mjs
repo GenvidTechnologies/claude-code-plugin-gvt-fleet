@@ -931,18 +931,82 @@ function reportDispatch(ctx, r) {
   return ok ? 0 : EXIT_RUNTIME;
 }
 
+const DISPATCH_VALUE_FLAGS = ['--prompt-file', '--also', '--owners-file', '--owners-version', '--group'];
+const DISPATCH_LISTS = ['--also', '--group'];
+
+/**
+ * Split the arguments of `dispatch` into its flags and its positional arguments.
+ * Returns {allowSelf, task, rest, values: {flag: value | [values]}} or {error}.
+ */
+export function parseDispatchArgs(args) {
+  const values = { '--also': [], '--group': [] };
+  const rest = [];
+  let allowSelf = false;
+  let task = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i];
+    if (a === '--allow-self') allowSelf = true;
+    else if (a === '--task') task = true;
+    else if (DISPATCH_VALUE_FLAGS.includes(a)) {
+      if (i + 1 >= args.length) return { error: `${a} needs a value` };
+      const v = args[++i];
+      if (DISPATCH_LISTS.includes(a)) values[a].push(v);
+      else if (values[a] !== undefined) return { error: `${a} is given twice` };
+      else values[a] = v;
+    } else if (a.startsWith('-')) {
+      return { error: `${JSON.stringify(a)} starts with -; the flags are --allow-self, --task, ${DISPATCH_VALUE_FLAGS.join(', ')}, and a prompt must not start with -` };
+    } else rest.push(a);
+  }
+  const has = (f) => (DISPATCH_LISTS.includes(f) ? values[f].length > 0 : values[f] !== undefined);
+  const group = ['--also', '--owners-file', '--owners-version', '--group'].filter(has);
+  if (task && group.length > 0) return { error: `${group[0]} is for an issue; a task has no linked group` };
+  if (has('--also') && (has('--owners-file') || has('--group'))) return { error: '--also (one worker for the group) and --owners-file (an ownership list) do not go together' };
+  const owners = ['--owners-file', '--owners-version', '--group'].filter(has);
+  if (owners.length > 0 && owners.length < 3) return { error: '--owners-file, --owners-version and --group go together: give all three' };
+  if (has('--owners-version') && !/^[1-9][0-9]*$/.test(values['--owners-version'])) return { error: `--owners-version ${JSON.stringify(values['--owners-version'])} is not a positive whole number` };
+  if (task ? rest.length < 2 || rest.length > 3 : rest.length < 1 || rest.length > 2) return { error: 'usage' };
+  if (has('--prompt-file') && rest.length === (task ? 3 : 2)) return { error: 'give the prompt as an argument or with --prompt-file, not both' };
+  return { allowSelf, task, rest, values };
+}
+
+/** The text of a file named on the command line, without a byte order mark, or {error}. */
+function readArgFile(flag, file) {
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (e) {
+    return { error: `${flag} ${file}: cannot read the file (${e.code ?? e.message})` };
+  }
+  if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
+  if (text.trim() === '') return { error: `${flag} ${file}: the file is empty` };
+  return { text };
+}
+
 export async function dispatchCommand(ctx, args) {
-  const allowSelf = args.includes('--allow-self');
-  const task = args.includes('--task');
-  const rest = args.filter((a) => a !== '--allow-self' && a !== '--task');
-  if (task ? rest.length < 2 || rest.length > 3 : rest.length < 1 || rest.length > 2) {
-    ctx.err(task ? 'usage: gvt-fleet dispatch --task [--allow-self] <repo> <slug> [prompt]' : 'usage: gvt-fleet dispatch [--allow-self] <ref> [prompt]');
+  const parsed = parseDispatchArgs(args);
+  if (parsed.error) {
+    const usage = 'usage: gvt-fleet dispatch [--allow-self] [--also <ref>]... [--owners-file <path> --owners-version <n> --group <ref>...] <ref> [prompt | --prompt-file <path>]\n       gvt-fleet dispatch --task [--allow-self] <repo> <slug> [prompt | --prompt-file <path>]';
+    ctx.err(parsed.error === 'usage' ? usage : `gvt-fleet dispatch: ${parsed.error}`);
     return EXIT_USAGE;
   }
-  const flag = rest.find((a) => a.startsWith('-'));
-  if (flag !== undefined) {
-    ctx.err(`gvt-fleet dispatch: ${JSON.stringify(flag)} starts with -; the only flags are --allow-self and --task, and a prompt must not start with -`);
-    return EXIT_USAGE;
+  const { allowSelf, task, rest, values } = parsed;
+  let prompt = rest[task ? 2 : 1];
+  if (values['--prompt-file'] !== undefined) {
+    const r = readArgFile('--prompt-file', values['--prompt-file']);
+    if (r.error) {
+      ctx.err(`gvt-fleet dispatch: ${r.error}`);
+      return EXIT_USAGE;
+    }
+    prompt = r.text;
+  }
+  let ownersList = null;
+  if (values['--owners-file'] !== undefined) {
+    const r = readArgFile('--owners-file', values['--owners-file']);
+    if (r.error || /[\r\n]/.test(r.text.trim())) {
+      ctx.err(`gvt-fleet dispatch: ${r.error ?? `--owners-file ${values['--owners-file']}: the ownership list must be one line`}`);
+      return EXIT_USAGE;
+    }
+    ownersList = r.text.trim();
   }
   if (task) {
     return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, workspace, reposDir }) => {
@@ -962,7 +1026,7 @@ export async function dispatchCommand(ctx, args) {
         workspace,
         defaultBranch: defaultBranchOf(config, cache, entry.repo),
         cloneUrl: ctx.cloneUrlOf?.(entry.repo),
-        prompt: rest[2],
+        prompt,
         allowSelf,
         ...(await createInputs(ctx, { clock, workspace })),
       });
@@ -971,6 +1035,17 @@ export async function dispatchCommand(ctx, args) {
   }
   return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, workspace, reposDir, record }) => {
     const ref = parseClaimRef(rest[0], config);
+    // The other issues of a linked group, as owner/name#N. Each one is another issue, named once.
+    const groupKeys = (flag) => {
+      const keys = values[flag].map((v) => parseClaimRef(v, config).key);
+      for (const [i, k] of keys.entries()) {
+        if (k.toLowerCase() === ref.key.toLowerCase()) throw new ClaimError(`${flag} ${k} is the issue being dispatched`);
+        if (keys.findIndex((o) => o.toLowerCase() === k.toLowerCase()) !== i) throw new ClaimError(`${flag} ${k} is given twice`);
+      }
+      return keys;
+    };
+    const also = groupKeys('--also');
+    const owners = ownersList === null ? null : { version: Number(values['--owners-version']), list: ownersList, group: groupKeys('--group') };
     const { dispatchIssue } = await import('./dispatch.mjs');
     const extract = await loadExtract();
     const r = await dispatchIssue(deps, {
@@ -983,7 +1058,9 @@ export async function dispatchCommand(ctx, args) {
       workspace,
       defaultBranch: defaultBranchOf(config, cache, ref.repo),
       cloneUrl: ctx.cloneUrlOf?.(ref.repo),
-      prompt: rest[1],
+      prompt,
+      also,
+      owners,
       allowSelf,
       extract,
       branchRecord: { repos: record.repos, remoteHeads: cache.remoteHeads() },

@@ -48,8 +48,43 @@ export async function workspaceRepo(git, workspace) {
   }
 }
 
+/**
+ * The first prompt of an issue worker when the caller gives none: one integration branch per worker, a side pull request
+ * for each piece of work, a poll of each one, the retro, and a finish turn that opens the one final pull request into main.
+ * It holds no backtick, because the command reference quotes it in a code block, and it is one line.
+ */
 export const defaultPrompt = (key) =>
-  `Work on GitHub issue ${key}. When you open a pull request for this issue, put a closing keyword for it in the body (Fixes ${key}), so that gvt-fleet wrap can prove the merge.`;
+  `Work on GitHub issue ${key}, with one integration branch. Your worktree branch, the branch checked out when this session starts, is your integration branch. Only it merges into main, through one final pull request. ` +
+  '1. Before you open your first side pull request, push your worktree branch to origin (git push -u origin HEAD), because a side pull request needs its base branch on GitHub. ' +
+  '2. Do each piece of work on a side branch cut from your worktree branch, and open its pull request with your worktree branch as the base (gh pr create --base <your worktree branch>). The retro is one more side branch. Put no closing keyword in a side pull request. ' +
+  '3. When a piece of work needs a side pull request that is not merged yet, cut its side branch from that side branch, not from your worktree branch, and keep your worktree branch as the base of its pull request. Start its body with Stacked on #<number of that pull request>, say which commits are new, and ask that the pull request it is stacked on merge first. When that side branch gets new commits, merge them into the stacked branch. ' +
+  '4. When a side pull request is ready, start a background command that polls gh pr view <number> --json state about once a minute and ends when the state is MERGED or CLOSED. Then report the pull request in your own last message of the turn, end that message with its number (for example: Ready for review: #12), and wait for the poll to end or for a message from the coach that says it merged. Send no message to another session: the coach reads the end of your last message. ' +
+  '5. Never merge a side pull request yourself. The user merges it into your worktree branch, and that merge is the approval. When the poll ends with MERGED, or the coach says that the pull request merged, stop the poll if it still runs, and fast-forward your local worktree branch to origin (git switch <your worktree branch>, then git pull --ff-only) before the next side branch, because that merge changes only the branch on origin. When the poll ends with CLOSED, say so in your last message and wait. ' +
+  '6. When the issue is done, run gvt-dev:run-retro and put each of its proposals to the user. When the user approves at least one, open a retro side pull request with them, as in step 4. After it merges, or when the user approves no proposal, stop and wait for the coach before your finish turn, and say in your last message which of the two applies. ' +
+  '7. The finish turn, when the coach asks for it: merge origin/main into your worktree branch (a merge, not a rebase, because the branch is already on origin), re-check each acceptance criterion of the issue and report it, list the follow-ups, check that every side branch is merged into your worktree branch, check that the retro is done (its side pull request is merged, or the user approved no proposal) and report which of the two applies, or do step 6 first when it is not done, and open the final pull request into main. ' +
+  `Its body says Fixes ${key} and lists the side pull requests it holds. Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.`;
+
+/** `a`, `a and b`, `a, b and c`. */
+const joinWords = (words) => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
+
+/** The sentence for one worker that does the work of a linked group: `others` are the keys of the other issues. */
+export const groupSentence = (key, others) =>
+  `You also do the work of ${joinWords(others)}, which triage linked to ${key}, in this worktree and on side branches. The final pull request also says ${joinWords(others.map((k) => `Fixes ${k}`))}.`;
+
+/** The sentence for a worker of a linked group with an ownership list: `keys` are the keys of the whole group. */
+export const ownershipSentence = (keys, version, list) =>
+  `Ownership list version ${version}, for the workers of ${joinWords(keys)}: ${list.trim().replace(/\.$/, '')}. Edit only the files, line ranges, sections and items that this list gives you. When you need one that it gives to another worker or does not name, say so in your own last message of the turn and wait, and do not settle a split with another worker. A later numbered version from the coach replaces every earlier one, relays from other workers included. When one arrives, say its number in your next last message.`;
+
+/**
+ * The first prompt of an issue worker: the given prompt, or the default one, and the sentence of a linked group at its end.
+ * The default prompt gets the sentence as its step 8; a given prompt gets it after a space. An empty prompt counts as none.
+ * g: {also?: [key], owners?: {version, list, group: [key]}}; `also` and `owners` do not go together.
+ */
+export function composePrompt(key, prompt, g = {}) {
+  const extra = g.also?.length ? groupSentence(key, g.also) : g.owners ? ownershipSentence([key, ...g.owners.group], g.owners.version, g.owners.list) : null;
+  if (!prompt) return extra ? `${defaultPrompt(key)} 8. ${extra}` : defaultPrompt(key);
+  return extra ? `${prompt.trimEnd()} ${extra}` : prompt;
+}
 
 /** What the failed start left behind: the session listed under the worktree name, and the worktree folder. */
 async function startTraces(deps, t) {
@@ -75,7 +110,8 @@ async function startTraces(deps, t) {
  * claim: the status of the claim step ('held', 'noop', 'refused', 'failed'), or null when a pre-check stopped dispatch first.
  * rollback: 'released' | 'failed' (the lease is left `releasing`) | 'kept' (the claim stays on purpose) | 'not-needed' (the claim was not ours) | null.
  * deps: what createWorktree takes ({git, claude, gh, sleep, now, findHolders}).
- * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, allowSelf?, extract?, branchRecord?}
+ * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, also?, owners?, allowSelf?, extract?, branchRecord?}
+ * `also` and `owners` add the sentence of a linked group to the prompt (see composePrompt).
  */
 export async function dispatchIssue(deps, a) {
   const { key } = a;
@@ -119,7 +155,8 @@ export async function dispatchIssue(deps, a) {
     return ours ? { ...refusal, ...(await rollBack()) } : { ...refusal, rollback: 'not-needed' };
   }
 
-  return startWorker(deps, a, { key, t, ours, base, release: rollBack });
+  const prompt = composePrompt(key, a.prompt, { also: a.also, owners: a.owners });
+  return startWorker(deps, { ...a, prompt }, { key, t, ours, base, release: rollBack });
 }
 
 /** Appended to every task prompt: a task worker has no issue, so it must not write to the tracker on its own. */

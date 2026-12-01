@@ -33,8 +33,10 @@ const nameAlt = (names) => names.map((n) => n.replace(/[.]/g, '\\.')).join('|');
 const OURS_HOOK = new RegExp(
   `^node "[^"]+/bin/(?:${nameAlt(HOOK_NAMES)})" --workspace "[^"]+"(?: --state-dir "[^"]+")?$`,
 );
+// The status line names a workspace, or (plugin mode since ADR 0028) only the data folder that
+// every workspace shares.
 const OURS_STATUS = new RegExp(
-  `^node "(?:[^"]+/bin/(?:${nameAlt(STATUS_NAMES)})|[^"]+/${nameAlt([LAUNCHER_NAME])})" --workspace "[^"]+"(?: --state-dir "[^"]+")?(?: --chain .+)?$`,
+  `^node "(?:[^"]+/bin/(?:${nameAlt(STATUS_NAMES)})|[^"]+/${nameAlt([LAUNCHER_NAME])})" (?:--workspace "[^"]+"(?: --state-dir "[^"]+")?|--data-dir "[^"]+")(?: --chain .+)?$`,
 );
 const isOurs = (command, kind) =>
   typeof command === 'string' && (kind === 'hook' ? OURS_HOOK : OURS_STATUS).test(command);
@@ -176,9 +178,13 @@ export function planSettings(settings, { workspace, stateDir, resolveExe, script
     if (S.toLowerCase() !== `${W}/state`.toLowerCase()) stateFlag = ` --state-dir "${S}"`;
   }
   const hookCommand = `node "${B}/bin/${HOOK_SCRIPT}" --workspace "${W}"${stateFlag}`;
+  // Plugin mode: the launcher sits in the plugin data folder, and the status line records the
+  // usage limits there, for every workspace on the machine (ADR 0028). So the command names no
+  // workspace, and install-hooks in any workspace writes the same one.
+  const D = L === undefined ? undefined : L.slice(0, L.lastIndexOf('/'));
   const statusBase = L === undefined
     ? `node "${B}/bin/${STATUS_SCRIPT}" --workspace "${W}"${stateFlag}`
-    : `node "${L}" --workspace "${W}"${stateFlag}`;
+    : `node "${L}" --data-dir "${D}"`;
 
   const next = structuredClone(settings ?? {});
   const changes = [];
@@ -304,7 +310,8 @@ export function planSettings(settings, { workspace, stateDir, resolveExe, script
       else if (L === undefined && wasLauncher) changes.push(`statusLine: run our command from ${B}/bin, not the plugin launcher`);
       else if (usesLegacyName(cmd, LEGACY.statusScript)) {
         changes.push(`statusLine: rename our command from ${LEGACY.statusScript} to ${STATUS_SCRIPT}`);
-      } else changes.push(`statusLine: update our command to workspace ${W}`);
+      } else if (L !== undefined) changes.push(`statusLine: record the usage limits in ${D}, for every workspace`);
+      else changes.push(`statusLine: update our command to workspace ${W}`);
     }
   }
 

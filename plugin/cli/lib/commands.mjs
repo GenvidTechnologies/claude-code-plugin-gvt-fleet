@@ -1197,12 +1197,14 @@ export async function statusCommand(ctx, args) {
       { createClaude },
       { joinWorkers, refreshLiveLeases, formatStatus, restartEntries, formatRestart },
       { readWorkerRecords },
-      { readRateLimits },
+      { readNewestRateLimits },
+      { sharedDataDir },
     ] = await Promise.all([
       import('./claude-cli.mjs'),
       import('./status.mjs'),
       import('./worker-state.mjs'),
       import('./rate-limits.mjs'),
+      import('./plugin-install.mjs'),
     ]);
     const claude = ctx.claude ?? createClaude({ run: ctx.run ?? (await import('./proc.mjs')).run });
     const workspace = ctx.paths?.workspace ?? ctx.repoRoot;
@@ -1224,7 +1226,7 @@ export async function statusCommand(ctx, args) {
       workspace,
       reposDir: path.join(workspace, 'repos'),
       now,
-      rateLimits: readRateLimits(ctx.stateDir),
+      rateLimits: readNewestRateLimits([ctx.stateDir, sharedDataDir({ home: ctx.paths?.home, env: ctx.env ?? process.env })]),
       issues: new Map(cache.readIssues().map((r) => [String(r.key).toLowerCase(), r])),
     });
     const { refreshed, revived } = agentsError ? { refreshed: 0, revived: 0 } : refreshLiveLeases(claims, [...joined.workers, ...joined.tasks], { now, leaseMinutes: config.leaseMinutes ?? 120 });

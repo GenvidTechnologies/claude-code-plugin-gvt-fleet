@@ -16,6 +16,8 @@ and follows [semantic versioning](https://semver.org/).
 
 - **`check-config` warns about a repository that another fleet on the machine also lists.** It records its workspace in `workspaces.json` of the plugin data folder, reads `config/repos.json` of every other workspace listed there, and prints `warning: <owner/name> is also listed by the workspace <path>` on stderr for each shared repository. `--json` adds `overlaps`, `[{repo, workspace}]`. A warning does not change the exit code (#2; decision record 0029).
   - **Consumers:** the contract number does not change. `overlaps` is a new key, which the coach skill does not read.
+- **The coach skill says how to run one coach session per fleet, and shows the overlap warnings.** Its preflight shows each `warning:` line of `check-config` and goes on. The command reference gets a section, "Running two fleets on one machine": one coach session and one workspace per fleet, what the fleets share (the plugin, its hooks, the status line, the Claude usage limits and the GitHub API budget, which `rateReserve` counts for the whole account), and the known limits (#2).
+  - **Consumers:** the contract number does not change. No key changes.
 
 ## [0.9.0] - 2026-11-30
 

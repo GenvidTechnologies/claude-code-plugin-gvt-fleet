@@ -45,7 +45,7 @@ Refreshes the issue cache from GitHub for every enabled repo. It needs gvt-dev 4
 - Cached issues of a repo that is no longer enabled in the config (removed, disabled or renamed) are kept, but are no longer managed. `ready` does not list them, and an issue among them that a managed issue names is looked up as an external issue. Stderr reports how many issues changed this way.
 - It prints the number of issues, pages, external lookups, points used and points left, then the unresolved refs and cycles, then the number of unknown branches.
 - Progress and warnings go to stderr, one line per repo.
-- It stops when the rate limit is reached, or when the points left fall below `rateReserve`. It prints the reset time on stderr.
+- It stops when the rate limit is reached, or when the points left fall below `rateReserve`. It prints the reset time on stderr. The points are those of the GitHub account, as GitHub reports them, so another fleet on the same account uses the same budget, and `rateReserve` counts its calls too ([Running two fleets on one machine](../coordinator.md#running-two-fleets-on-one-machine)).
 - Side effects: GitHub reads only (GraphQL, and `gh` calls). It writes `state/cache.db` and one line to the log. It makes no GitHub write.
 - Exit codes: 0, 1 when a repo or a project failed, 2 when an overlay entry is invalid or the config is invalid, 64 for a wrong argument, 75 when it stopped at the rate limit. When more than one applies, 2 wins over 1, and 1 wins over 75.
 

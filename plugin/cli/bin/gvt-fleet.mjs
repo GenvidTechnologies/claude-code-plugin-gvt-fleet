@@ -98,10 +98,20 @@ async function checkConfig(ctx, args) {
   const branchRepos = Object.keys(record.repos);
   const branchCount = branchRepos.reduce((n, r) => n + Object.keys(record.repos[r]).length, 0);
   const enabledCount = repos.filter((r) => r.enabled).length;
+  // Other fleets on the machine (ADR 0029): record this workspace, then warn on each shared repository.
+  const workspace = ctx.paths?.workspace ?? ctx.repoRoot;
+  const [{ sharedDataDir }, { findOverlaps, readRegistry, registerWorkspace }] = await Promise.all([import('../lib/plugin-install.mjs'), import('../lib/fleets.mjs')]);
+  const dataDir = sharedDataDir({ home: ctx.paths?.home, env: ctx.env ?? process.env });
+  let overlaps = [];
+  if (dataDir !== null) {
+    registerWorkspace(dataDir, workspace);
+    overlaps = await findOverlaps({ repos: repos.map((r) => r.repo), workspace, others: readRegistry(dataDir) });
+  }
+  for (const o of overlaps) ctx.err(`warning: ${o.repo} is also listed by the workspace ${o.workspace}`);
   if (ctx.json) {
     const [{ run }, { createGit }, { COACH_CONTRACT, workspaceRepo }] = await Promise.all([import('../lib/proc.mjs'), import('../lib/git.mjs'), import('../lib/dispatch.mjs')]);
-    const coach = { contract: COACH_CONTRACT, workspaceRepo: await workspaceRepo(createGit({ run: ctx.run ?? run }), ctx.paths?.workspace ?? ctx.repoRoot) };
-    ctx.out(JSON.stringify({ repos, branches: { repos: branchRepos.length, entries: branchCount }, coach }, null, 2));
+    const coach = { contract: COACH_CONTRACT, workspaceRepo: await workspaceRepo(createGit({ run: ctx.run ?? run }), workspace) };
+    ctx.out(JSON.stringify({ repos, branches: { repos: branchRepos.length, entries: branchCount }, coach, overlaps }, null, 2));
   } else {
     ctx.out(`${repos.length} repos, ${enabledCount} enabled; branch record: ${branchCount} entries in ${branchRepos.length} repos`);
   }
@@ -174,7 +184,7 @@ const HELP = {
     usage: 'gvt-fleet check-config',
     args: [],
     description:
-      'Reads config/repos.json and the branch record beside it (branches.json). Reports every invalid entry, then prints the number of repos, how many are enabled, and the size of the branch record. With --json it prints the effective settings of each repo, and a coach block {contract, workspaceRepo}: contract is the version number of that block (2), and workspaceRepo is the owner/name of the workspace origin remote, or null when it cannot be read. It exits 2 when any entry is invalid.',
+      'Reads config/repos.json and the branch record beside it (branches.json). Reports every invalid entry, then prints the number of repos, how many are enabled, and the size of the branch record. With --json it prints the effective settings of each repo, and a coach block {contract, workspaceRepo}: contract is the version number of that block (2), and workspaceRepo is the owner/name of the workspace origin remote, or null when it cannot be read. When the config is valid, it also records the workspace in workspaces.json of the plugin data folder (CLAUDE_PLUGIN_DATA, else ~/.claude/plugins/data/gvt-fleet-gvt-plugins), reads config/repos.json of every other workspace listed there, and prints on stderr warning: <owner/name> is also listed by the workspace <path> for each repository that both list; --json lists them as overlaps [{repo, workspace}]. A warning does not change the exit code. It exits 2 when any entry is invalid.',
   },
   sync: {
     usage: 'gvt-fleet sync [--full]',

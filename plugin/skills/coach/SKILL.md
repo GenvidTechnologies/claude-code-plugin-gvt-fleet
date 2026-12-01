@@ -37,6 +37,10 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 The script path names the folder where this plugin is installed. Claude Code writes that folder in when it loads the skill, in this text and in the `allowed-tools` rules. The Bash tool's environment has no variable that holds it, so copy the command line as it stands here. `${CLAUDE_PROJECT_DIR}` is the folder where the coach started Claude Code, and `--workspace` makes the coordinator work on it. The skill uses no other path to the coordinator and no path that is written in the skill itself. One exception: the triage pass uses the base clone of a repository, `${CLAUDE_PROJECT_DIR}/repos/<owner>/<name>`, which is the layout of the workspace's `repos/` folder.
 
+## One coach session per fleet
+
+A machine can run more than one fleet from the same accounts, each in its own workspace. Run one coach session per fleet: start Claude Code at the root of each workspace and run this skill there. Every command above passes the session's own folder as `--workspace`, so a session reads and changes its own fleet only. Never pass another workspace's folder, and never work on another fleet's workers from this session. The plugin, its hooks, the status line, the Claude usage limits and the GitHub API budget are shared by the fleets ("Running two fleets on one machine" in the command reference).
+
 ## Rules
 
 1. Never pick an issue and dispatch it by yourself. Dispatch only the issue the coach names in this conversation. Never start a task by yourself either. Start one only for the repository and slug the coach names in this conversation.
@@ -76,6 +80,8 @@ Stop at once, and run no other command, when any of these is true. Give the coac
 | `coach.contract` is not `2` | This skill was written for contract 2 and the plugin's CLI reports another number. Update or reinstall the plugin so that they match. |
 
 Keep `coach.workspaceRepo` (`owner/name`) for the later steps.
+
+When the command exits 0 and stderr has lines that start with `warning:`, show them to the coach and go on. Each one names a repository that another workspace on this machine also lists (`warning: <owner/name> is also listed by the workspace <path>`): both fleets can take that repository's issues, and each lists the other's branches as unknown. Say so, and leave the configuration to the coach.
 
 When `coach.workspaceRepo` is null, the workspace repository is not known (no readable GitHub `origin` remote). Do not stop. Go on with the overview and say that the skill cannot mark the workspace's own issues. In `dispatch` and `task`, a dispatch into the workspace's own repository cannot be detected, so ask the coach for explicit confirmation first (see `dispatch`).
 

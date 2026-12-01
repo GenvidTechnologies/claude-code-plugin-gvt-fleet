@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-01
 
+* **Update**: `wiki/coordinator.md`, `wiki/configuration.md`, `wiki/coordinator/reading.md` (#2). A new section, **Running two fleets on one machine**, listed in the Contents: one coach session and one workspace per fleet, what the fleets share, the overlap warning and the known limits. `rateReserve` and `sync` say that the GitHub API budget is the account's, shared by every fleet. No `raw/` capture drove this run: the source is issue #2.
+
 * **Creation**: `wiki/decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.
 * **Update**: `wiki/coordinator/reading.md`, `wiki/coordinator/coach-skill-contract.md`, `wiki/coordinator.md` (#2). `check-config` records its workspace in `workspaces.json` of the plugin data folder and warns about each repository that another registered workspace also lists; `--json` adds `overlaps`, listed on the contract page as a key the skill does not read; the state table lists the two files of the plugin data folder. No `raw/` capture drove this run: the source is issue #2.
 

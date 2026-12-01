@@ -6,6 +6,9 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-01
 
+* **Creation**: `wiki/decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.
+* **Update**: `wiki/coordinator/reading.md`, `wiki/coordinator/coach-skill-contract.md`, `wiki/coordinator.md` (#2). `check-config` records its workspace in `workspaces.json` of the plugin data folder and warns about each repository that another registered workspace also lists; `--json` adds `overlaps`, listed on the contract page as a key the skill does not read; the state table lists the two files of the plugin data folder. No `raw/` capture drove this run: the source is issue #2.
+
 * **Creation**: `wiki/decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.
 * **Update**: `wiki/coordinator/session-state.md`, `wiki/coordinator/workers.md`, `wiki/coordinator.md`, `wiki/design.md` (#2). In plugin mode the status line is `node "<launcher>" --data-dir "<data folder>"` with no workspace, the helper records the usage limits in the data folder, the older form is replaced in place, and `status --json` reports the newer of the two snapshots as `rateLimits`. No `raw/` capture drove this run: the source is issue #2.
 

@@ -29,6 +29,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [0026. Pass the discard consent of claude rm for a proven tip](decisions/0026-pass-the-discard-consent-of-claude-rm-for-a-proven-tip.md) - wrap passes the --discard-unpushed value of a refused claude rm back to it once, only for the issue-branch tip that a merged pull request has as its head, and then deletes the branch with -D without a remote-tracking branch.
 * [0027. The coordinator owns the dispatch prompt](decisions/0027-the-coordinator-owns-the-dispatch-prompt.md) - The integration-branch prompt moves from the coach skill into gvt-fleet dispatch as its default, the linked-group sentences become dispatch flags, and free text reaches the CLI and gh through files.
 * [0028. Keep the usage-limit snapshot in the plugin data folder](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - In plugin mode the status line names no workspace and records the Claude usage limits in the plugin data folder, which every fleet on the machine reads.
+* [0029. Find the other fleets through a registry in the plugin data folder](decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - check-config records its workspace in workspaces.json of the plugin data folder and warns about each repository that another registered workspace also lists.
 
 ## Schema
 

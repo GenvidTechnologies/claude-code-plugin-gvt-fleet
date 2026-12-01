@@ -7,6 +7,8 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-30
+
 ### Changed
 
 - **`dispatch <ref>` with no prompt passes the integration-branch prompt, and takes the prompt from a file.** The coordinator's default prompt is now the prompt for one integration branch per worker that the coach skill composed: side pull requests into the worktree branch with no closing keyword, a poll of each one, the retro, and a finish turn that opens one final pull request into `main` with the closing keyword. Before, it asked for a closing keyword in every pull request. `--prompt-file <path>` (both forms, `--task` included) reads the prompt from a file, so it needs no shell quoting. `--also <ref>` (one worker for a linked group) and `--owners-file <path> --owners-version <n> --group <ref>` (an ownership list) add the group sentence or the ownership sentence at the end of the prompt. The coach skill passes no prompt of its own any more: it writes a prompt the coach gives, the ownership list and a follow-up's title and body to files under the workspace's `state/prompts/`, and its single-quote rules are gone (#164; decision record 0027).

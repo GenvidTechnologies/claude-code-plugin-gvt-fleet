@@ -352,7 +352,7 @@ test('R176: wrap refuses without the sync suggestion when the live read finds no
 });
 
 test('R176: a pull request of the issue branch that the cache does not list proves the work once the live read lists it as closing', async (t) => {
-  // Since #128 a merged pull request at the tip proves the work only as a closing pull request, so the live read runs once.
+  // Since workspace #128 a merged pull request at the tip proves the work only as a closing pull request, so the live read runs once.
   const s = await wrapSetup(t, { makeScript: (x) => ({ rm: rmKeepBranch(x) }) });
   closingAtTip(s);
   s.closingPrs = [];

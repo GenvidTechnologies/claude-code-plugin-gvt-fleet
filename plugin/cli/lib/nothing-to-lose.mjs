@@ -1,4 +1,4 @@
-// The nothing-to-lose proof of `wrap` (#103): the fallback that runs when the merge proof of decideProof refuses.
+// The nothing-to-lose proof of `wrap` (workspace #103): the fallback that runs when the merge proof of decideProof refuses.
 // It proves that wrapping the worker loses nothing, not that one pull request carried the work:
 //   1. the issue is closed;
 //   2. every pull request of the same repository that refers to the issue (a `cross-referenced` event in the issue's

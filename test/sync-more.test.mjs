@@ -233,7 +233,7 @@ test('R6: an external lookup keeps the labels and body of a stored row whose rep
   assert.equal(row.updatedAt, '2026-11-02T00:00:00Z');
   assert.equal(row.body, 'kept');
   assert.deepEqual(row.labels, ['triaged', 'bug']);
-  // A repo that left the config keeps no managed rows (#33).
+  // A repo that left the config keeps no managed rows (workspace #33).
   assert.equal(row.managed, false);
   cache.close();
 });

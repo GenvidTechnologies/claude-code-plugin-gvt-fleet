@@ -33,7 +33,7 @@ const sameText = (a, b) => String(a ?? '').toLowerCase() === String(b ?? '').toL
  *                  does not prove the new claim.
  *   requireClosing optional: with commits of its own (rules 4 and 6), only a closing pull request of the issue (from `l2`)
  *                  proves the work. `wrap` passes it, so a merged pull request that only refers to the issue, with no
- *                  closing keyword, does not release an open issue (#128).
+ *                  closing keyword, does not release an open issue (workspace #128).
  * Returns { problems, proofs: [{branch, pr}], provenTip, pushedBranch, pr }.
  * Without requireMerged no rule runs: there is no problem and no proof.
  */

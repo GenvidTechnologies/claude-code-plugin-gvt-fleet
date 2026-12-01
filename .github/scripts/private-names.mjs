@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Refuse private names and machine paths in the code that ships (#141).
+// Refuse private names and machine paths in the code that ships (workspace #141).
 //
 // Usage: node .github/scripts/private-names.mjs [--root <dir>] [<path>...]
 //

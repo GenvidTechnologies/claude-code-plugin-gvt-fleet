@@ -7,6 +7,11 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- **The `wrap` help names the follow-up issue of this repository.** The help said "(#82)" for the follow-up on the branch checked out in a worker's worktree, a number of the coordinator workspace's tracker; #82 of this repository is another issue. It now says "(#120)". The comments of the CLI code, tests and CI that cited workspace issues as a bare `#N` now read "workspace #N" (#149).
+  - **Consumers:** the contract number does not change. No key changes.
+
 ## [0.9.0] - 2026-11-30
 
 ### Changed

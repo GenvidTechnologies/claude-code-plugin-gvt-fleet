@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-11-30
+
+* **Update**: `wiki/coordinator/reading.md`, `wiki/coordinator/claims.md` (#148). The `ready` section gets a **Ready reason codes** table: each code that `computeReady` in `plugin/cli/lib/ready.mjs` adds, what makes it apply, and what its `detail` holds. `why` and `claim` link to it, and `claim` names its own refusal code `releasing` and the case where it ignores `in-progress-label`. No `raw/` capture drove this run: the source is issue #148 and the code on `main`.
+
 ## 2026-11-28
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #212). The "Set road block" recipe passes `--apply`, says that a run without it is a dry run that writes nothing and exits 0, and uses that dry run as the preview of the write. Required fields says that an issue that proposes git commands for a worker step checks each command against the states that the step can meet, not only the observed case. No `raw/` capture drove this run: the source is the triage of #212.

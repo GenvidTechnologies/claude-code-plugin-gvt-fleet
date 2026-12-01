@@ -21,14 +21,14 @@ Takes a lease on an issue. It needs gvt-dev 4.45.0 or later for the reference gr
 
 1. It writes the local lease as `claiming`.
 2. It reads the issue from GitHub again and runs the readiness check on the fresh data.
-3. If any reason applies, it marks the lease `failed`, prints each reason on stderr, and exits 1.
+3. If any reason applies, it marks the lease `failed`, prints each reason on stderr as `<key>: <code>: <detail>`, and exits 1. The reasons are those of `ready` (see [Ready reason codes](reading.md#ready-reason-codes)). When the claim reuses an earlier lease of the issue (`claiming`, `failed`, or `held` and expired) and the fresh issue carries both the in-progress label and the claim account as assignee, it ignores `in-progress-label`, because that mark is its own.
 4. It makes sure the in-progress label exists in the repo (it creates it when GitHub answers 404).
 5. It records whether the assignee was there before and whether it added the label. Then it adds the label and the claim account as assignee.
 6. It reads the issue back. If the label or the assignee is missing, the claim fails.
 7. It marks the lease `held` and prints the expiry. If another assignee appeared during the claim, it warns on stderr (contention).
 
 - A claim that is already held and not expired prints `noop` and exits 0.
-- A lease in `releasing` state blocks a new claim. Run `release` first.
+- A lease in `releasing` state blocks a new claim, before step 1 writes anything. The claim is refused with the code `releasing`, which is not a ready reason code: stderr prints `<key>: releasing: a release did not finish; run gvt-fleet release <key>`, and it exits 1. Run `release` first.
 - Side effects: GitHub reads and writes on one issue (label create if missing, label add, assignee add). It writes `state/claims.db`.
 - Exit codes: 0 for held or noop, 1 for refused or failed, 2 when `claimAccount` is not set or the config is invalid, 64 for a wrong ref. A task id gets exit 64 too: stderr says it is a task, not an issue reference.
 

@@ -56,7 +56,7 @@ gvt-fleet ready [--all | --class <class>]
 
 Lists the ready issues of the managed repos, from the cache. It also lists the Now issues and counts the Next issues (see [Commands: classes and iterations](classes.md#commands-classes-and-iterations)). It needs gvt-dev 4.45.0 or later for the reference grammar (see [The gvt-dev requirement](../coordinator.md#the-gvt-dev-requirement)).
 
-- An issue is ready when no reason code applies to it.
+- An issue is ready when no reason code applies to it. Every code that applies is listed, not only the first. The codes are in [Ready reason codes](#ready-reason-codes).
 - It never calls GitHub. Run `sync` first. If the cache is empty, it says so on stderr.
 - `--all` also lists the issues that are not ready, each with its reasons.
 - With `--json`, it prints `{ready: [{key, title}], untriaged: [...]}`. With `--all` it prints `{ready, issues: [...], untriaged}`, where `issues` holds every issue with its reasons.
@@ -70,6 +70,28 @@ Lists the ready issues of the managed repos, from the cache. It also lists the N
 - Side effects: none.
 - Exit codes: 0, 1 when the schema version of `state/claims.db` differs from this tool's (older or newer; see [Claims database version mismatch](../coordinator.md#claims-database-version-mismatch)) or `state/now-pointers.json` cannot be read, 2 for an invalid config, 64 for a wrong argument, including an unknown or missing class and `--class` together with `--all`.
 
+### Ready reason codes
+
+`ready`, `why` and `claim` report each reason as a code and a `detail` (`{code, detail}` in the JSON, `<code>: <detail>` in the text). `computeReady` in `plugin/cli/lib/ready.mjs` adds these codes:
+
+| Code | Applies when | `detail` |
+|---|---|---|
+| `closed` | The issue is closed. | `issue is closed` |
+| `not-triaged` | The issue does not carry the repo's `triagedLabel`. | `missing label <label>` |
+| `blocked-by` | An open issue blocks it. The blocker comes from a native "blocked by" dependency, from an open sub-issue, or from a line in an issue body or comment that the reference grammar reads as a blocker: a line such as `Blocked by #N` or `Depends on #N` in this issue, `Blocks #N` in the blocker, or a task-list row of this issue that names a child issue. A blocker that is not in the cache counts as open. One reason per open blocker. | `<blocker key> (<source>)`, where the source is `native-dependency`, `sub-issue` or `body-ref` |
+| `blocked-label` | The issue carries the repo's `blockedLabel` and no named blocker points at it, open or closed. | `blocked (label, blocker not named)` |
+| `blocked-unresolved` | A blocker line of the issue (such as `Blocked by` or `Depends on`) names a blocker that cannot be resolved to an issue key. One reason per such reference. | `<why it cannot be resolved>: "<line>"` |
+| `cycle` | The issue is part of a dependency cycle of two or more issues. | the members of the cycle, comma-separated |
+| `umbrella` | The issue has an open sub-issue or an open task-list child, its title starts with `epic:` or `tracking:`, or its body has a banner line that declares it an umbrella. | the sources that apply, comma-separated: `open sub-issue`, `title prefix`, `banner` |
+| `deferred` | A deferral trigger of the issue has not fired: a line such as `Deferred until …` that names no issue, or names an issue that is still open. A trigger fires when every issue it names is closed. One reason per trigger. | the trigger line |
+| `claimed` | A live local lease is held on the issue (state `held`, not expired). | `held until <expiry>` |
+| `in-progress-label` | The issue carries the repo's `inProgressLabel`. | `local lease` when a live lease is held, else `hand claim` |
+| `assigned-to-other` | The issue is assigned to a login other than `claimAccount`. | the other logins, comma-separated |
+| `closing-pr` | A pull request that closes the issue is open or merged. One reason per such pull request. | `#<number> (OPEN)` or `#<number> (MERGED)` |
+| `existing-branch` | The branch record ties a branch to the issue (`disposition` `issue`), and that branch is on the remote. One reason per such branch. | `<owner/name>:<branch>` |
+
+An open sub-issue gives its parent two codes: `blocked-by` with the source `sub-issue`, and `umbrella`. The banner and the deferral triggers are read with the gvt-dev reference grammar (see [The gvt-dev requirement](../coordinator.md#the-gvt-dev-requirement)). `claim` adds one code of its own, `releasing` (see [gvt-fleet claim](claims.md#gvt-fleet-claim)).
+
 ## gvt-fleet why
 
 ```
@@ -78,7 +100,7 @@ gvt-fleet why <ref>
 
 Explains the ready verdict of one issue, from the cache. It needs gvt-dev 4.45.0 or later for the reference grammar (see [The gvt-dev requirement](../coordinator.md#the-gvt-dev-requirement)).
 
-- It prints ready or not ready, then a line `  class: now`, `  class: next` or `  class: later`, then every reason with its detail and every edge that points at the issue, with its source and line.
+- It prints ready or not ready, then a line `  class: now`, `  class: next` or `  class: later`, then every reason with its detail and every edge that points at the issue, with its source and line. The reasons are those of [Ready reason codes](#ready-reason-codes).
 - When the issue's item has an iteration, the class line ends with ` (iteration <title>)`. See [Commands: classes and iterations](classes.md#commands-classes-and-iterations) for what a class is.
 - The class does not change the ready verdict or the reasons.
 - `ready` and `why` use the same code, so they cannot disagree.

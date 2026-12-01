@@ -184,6 +184,18 @@ says that the skill reads a new key, and whether the contract number changes.
 Observed on #193: the body said that the change reads no new key, and the
 merge notice had to read `worktree`.
 
+An issue that adds a key to `wiki/coordinator/coach-skill-contract.md`, or
+that has the coach skill start or stop reading a key, names the column of that
+page's table where the key goes. The second column, "Keys the skill reads",
+must equal "The contract" in `plugin/skills/coach/SKILL.md`, key for key, and
+the `R223` tests in `test/contract-tables.test.mjs` fail when they differ. The
+third column, "Listed, not read by the skill", holds a key that the CLI prints
+for a later skill or that the skill stopped reading. So a key for a later
+skill goes in the third column, and a change that makes the skill read it
+moves it to the second column and adds it to the skill's table in the same
+pull request. Observed on #165: the two tables differed in four places before
+the test, and #39, #127, #132 and #135 each move a key.
+
 An issue that adds a coach mode or step that keeps a record between runs
 says where the record lives. Rule 7 of `plugin/skills/coach/SKILL.md` says
 "Keep no state of your own. Every run reads live state first, so a run after a

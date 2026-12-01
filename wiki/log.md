@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-01
+
+* **Update**: `wiki/coordinator/worktrees.md` (#99). The follow-up of `worktree remove` for a cherry-picked commit names #119, and the follow-up of the `checkedOutBranch` key names #120: the copies here of workspace #81 and workspace #82, which a reader of this repository can open. The other workspace references on the reference pages name closed workspace issues with no copy, so they stay. No `raw/` capture drove this run: the source is issue #99.
+
 ## 2026-11-30
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #217). Road block: when no goal text names the issue's surface, propose the road block of the earlier issue whose pattern the issue follows, before `Standalone`. Required fields: an issue that proposes a test that ties a wiki table to the code says how the test reads each side, fails on a row it cannot read, and says when the test is green against `main`. The "Set road block" recipe gives a read-only query of the option names for when the dry run is refused. No `raw/` capture drove this run: the source is the triage of #217.

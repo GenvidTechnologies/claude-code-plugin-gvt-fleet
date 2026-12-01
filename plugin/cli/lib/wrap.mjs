@@ -67,7 +67,7 @@ async function closingProof(deps, t, closingPrs, readClosingPrs, { defaultBranch
     issueRemote: null, hasUpstream: false, l1: null, l2, closingPrs, closingRead, defaultBranch, notBefore,
   });
   if (proof.problems.length === 0 || typeof readIssueRefs !== 'function') return proof;
-  // The nothing-to-lose proof (#103). No branch and no folder is left, so only the issue and its pull requests are read.
+  // The nothing-to-lose proof (workspace #103). No branch and no folder is left, so only the issue and its pull requests are read.
   const ntl = await nothingToLose(deps, t, { readIssueRefs, held: [], defaultBranch });
   if (ntl.problems.length > 0) return { ...proof, problems: [...proof.problems, ...ntl.problems.map((p) => `no nothing-to-lose proof: ${p}`)] };
   return { problems: [], proofs: ntl.proofs, pr: ntl.proofs[0]?.pr ?? proof.pr };
@@ -81,7 +81,7 @@ async function closingProof(deps, t, closingPrs, readClosingPrs, { defaultBranch
  * args: {claims, cache, config, clock, closingPrs, key, reposDir, defaultBranch, branchRecord?, stateDir?}
  * `closingPrs` ([{number, repo?}]) are the pull requests the cache says close the issue; the caller reads them.
  * `readClosingPrs` (optional, async, `{prs}` or `{error}`) reads them live from GitHub when the cache list is empty and nothing else proved the work.
- * `readIssueRefs` (optional, async, see readIssueRefs in nothing-to-lose.mjs) turns on the nothing-to-lose proof (#103) when
+ * `readIssueRefs` (optional, async, see readIssueRefs in nothing-to-lose.mjs) turns on the nothing-to-lose proof (workspace #103) when
  * the merge proof refuses: the issue is closed, every pull request of its repository that refers to it is merged, and every
  * branch the worker holds has no commits of its own or its tip at the head of a merged pull request (see safetyCheck).
  * `deps` is the same as for the worktree primitives; `deps.gh` also does the release.
@@ -99,7 +99,7 @@ const release = (deps, { claims, cache, config, clock, key }) => releaseClaim({ 
 /** What is issue-specific in a wrap. */
 const ISSUE_POLICY = {
   requireMerged: true,
-  // An open issue is wrapped only on a closing pull request, not on one that merged with `Part of #N` (#128).
+  // An open issue is wrapped only on a closing pull request, not on one that merged with `Part of #N` (workspace #128).
   requireClosing: true,
   waiveEmpty: false,
   closingProof,

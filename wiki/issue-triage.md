@@ -139,31 +139,36 @@ it passes and the keys it reads. Observed in triage on #34: the body put "the
 dispatch prompt guidance" in this repository, and it called the coordinator's
 default "the default dispatch prompt". The skill passes no prompt by default,
 so the change needed either a CLI change or a prompt that the skill composes.
-The coach chose the composed prompt (#37).
+The coach chose the composed prompt (#37). Since #164 the coordinator owns
+that prompt: it is the default prompt of `dispatch <ref>`, and the skill passes
+none (decision record 0027).
 
 An issue about what a worker was told at dispatch says where the wording came
-from: the skill (`plugin/skills/coach/SKILL.md`), the coordinator's default
-prompt, or a prompt the coach wrote by hand. When the coach gives no prompt,
-the skill passes its composed prompt ("The composed prompt" in
-`plugin/skills/coach/SKILL.md`, since #37). Wording that neither the composed
-prompt nor the default holds came from the coach. Such an issue changes the
-composed prompt. Observed in the triage of #51 and #52: both asked to change
-"the dispatch prompt" for a side-branch step that only a hand-written prompt
-held, and both were folded into #37.
+from: the coordinator's default prompt (`defaultPrompt` in
+`plugin/cli/lib/dispatch.mjs`), the linked-group sentence that `dispatch` adds
+for `--also` or `--owners-file` (`groupSentence` and `ownershipSentence` in the
+same file), or a prompt the coach wrote. When the coach gives no prompt, the
+skill passes none, and the worker gets the default. Wording that none of these
+holds came from the coach. Such an issue changes the default prompt, and with
+it `PROMPT` in `test/dispatch.test.mjs` and the quote in
+`wiki/coordinator/workers.md`. Observed in the triage of #51 and #52: both
+asked to change "the dispatch prompt" for a side-branch step that only a
+hand-written prompt held, and both were folded into #37.
 
-An issue that changes the coordinator's default prompt (`defaultPrompt` in
-`plugin/cli/lib/dispatch.mjs`) says which workers receive it. The coach skill
-passes its composed prompt when the coach gives none, so a worker that the
-skill dispatches never receives the default prompt. Observed in the
-refactoring audit of 2026-11-25: #133 and #136 change the default prompt, and
-their triage did not say that the skill overrides it (#164).
+An issue that changes the coordinator's default prompt says which workers
+receive it: since #164, every issue worker dispatched with no prompt, by the
+skill or by hand. Before #164 the coach skill passed its own composed prompt,
+so a worker that the skill dispatched never received the default. Observed in
+the refactoring audit of 2026-11-25: #133 and #136 changed the default prompt,
+and their triage did not say that the skill overrode it (#164).
 
 An issue that has the coach skill send a message to a worker, or a worker to
 another session, says how the message reaches the session. It quotes each
 sentence of `plugin/skills/coach/SKILL.md` that says who sends one today.
 Since #193, "The finish turn", "Later versions" and rule 19 say that the merge
 notice is the only message that the skill sends to a worker, and step 4 of the
-composed prompt says that a worker sends no message to another session.
+coordinator's default prompt says that a worker sends no message to another
+session.
 Observed in triage on #193: the body said that rule 14 changes, while rule 14
 forbids only an act on a watch line alone. The body named neither the two
 sentences that conflict nor a way to send. The triage left the choice between a
@@ -178,6 +183,18 @@ the worktree name). When the skill did not read that key before, the issue
 says that the skill reads a new key, and whether the contract number changes.
 Observed on #193: the body said that the change reads no new key, and the
 merge notice had to read `worktree`.
+
+An issue that adds a key to `wiki/coordinator/coach-skill-contract.md`, or
+that has the coach skill start or stop reading a key, names the column of that
+page's table where the key goes. The second column, "Keys the skill reads",
+must equal "The contract" in `plugin/skills/coach/SKILL.md`, key for key, and
+the `R223` tests in `test/contract-tables.test.mjs` fail when they differ. The
+third column, "Listed, not read by the skill", holds a key that the CLI prints
+for a later skill or that the skill stopped reading. So a key for a later
+skill goes in the third column, and a change that makes the skill read it
+moves it to the second column and adds it to the skill's table in the same
+pull request. Observed on #165: the two tables differed in four places before
+the test, and #39, #127, #132 and #135 each move a key.
 
 An issue that adds a coach mode or step that keeps a record between runs
 says where the record lives. Rule 7 of `plugin/skills/coach/SKILL.md` says

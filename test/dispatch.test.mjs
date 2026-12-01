@@ -2,8 +2,10 @@ process.env.GVT_FLEET_FAKE_ONLY = '1';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openCacheDb } from '../plugin/cli/lib/cache-db.mjs';
 import { openClaimsDb } from '../plugin/cli/lib/claims-db.mjs';
 import {
@@ -33,7 +35,20 @@ process.on('warning', (w) => {
 
 const KEY = 'acme/app#1';
 const SELF_KEY = 'example-org/fleet-home#1';
-const PROMPT = 'Work on GitHub issue acme/app#1. When you open a pull request for this issue, put a closing keyword for it in the body (Fixes acme/app#1), so that gvt-fleet wrap can prove the merge.';
+// The integration-branch prompt of an issue worker, word for word (#164).
+const PROMPT =
+  'Work on GitHub issue acme/app#1, with one integration branch. Your worktree branch, the branch checked out when this session starts, is your integration branch. Only it merges into main, through one final pull request. ' +
+  '1. Before you open your first side pull request, push your worktree branch to origin (git push -u origin HEAD), because a side pull request needs its base branch on GitHub. ' +
+  '2. Do each piece of work on a side branch cut from your worktree branch, and open its pull request with your worktree branch as the base (gh pr create --base <your worktree branch>). The retro is one more side branch. Put no closing keyword in a side pull request. ' +
+  '3. When a piece of work needs a side pull request that is not merged yet, cut its side branch from that side branch, not from your worktree branch, and keep your worktree branch as the base of its pull request. Start its body with Stacked on #<number of that pull request>, say which commits are new, and ask that the pull request it is stacked on merge first. When that side branch gets new commits, merge them into the stacked branch. ' +
+  '4. When a side pull request is ready, start a background command that polls gh pr view <number> --json state about once a minute and ends when the state is MERGED or CLOSED. Then report the pull request in your own last message of the turn, end that message with its number (for example: Ready for review: #12), and wait for the poll to end or for a message from the coach that says it merged. Send no message to another session: the coach reads the end of your last message. ' +
+  '5. Never merge a side pull request yourself. The user merges it into your worktree branch, and that merge is the approval. When the poll ends with MERGED, or the coach says that the pull request merged, stop the poll if it still runs, and fast-forward your local worktree branch to origin (git switch <your worktree branch>, then git pull --ff-only) before the next side branch, because that merge changes only the branch on origin. When the poll ends with CLOSED, say so in your last message and wait. ' +
+  '6. When the issue is done, run gvt-dev:run-retro and put each of its proposals to the user. When the user approves at least one, open a retro side pull request with them, as in step 4. After it merges, or when the user approves no proposal, stop and wait for the coach before your finish turn, and say in your last message which of the two applies. ' +
+  '7. The finish turn, when the coach asks for it: merge origin/main into your worktree branch (a merge, not a rebase, because the branch is already on origin), re-check each acceptance criterion of the issue and report it, list the follow-ups, check that every side branch is merged into your worktree branch, check that the retro is done (its side pull request is merged, or the user approved no proposal) and report which of the two applies, or do step 6 first when it is not done, and open the final pull request into main. ' +
+  'Its body says Fixes acme/app#1 and lists the side pull requests it holds. Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.';
+const GROUP_SENTENCE = 'You also do the work of acme/app#2 and acme/app#3, which triage linked to acme/app#1, in this worktree and on side branches. The final pull request also says Fixes acme/app#2 and Fixes acme/app#3.';
+const OWNERS_SENTENCE =
+  'Ownership list version 3, for the workers of acme/app#1 and acme/app#2: acme/app#1 owns src/a.mjs; acme/app#2 owns src/b.mjs. Edit only the files, line ranges, sections and items that this list gives you. When you need one that it gives to another worker or does not name, say so in your own last message of the turn and wait, and do not settle a split with another worker. A later numbered version from the coach replaces every earlier one, relays from other workers included. When one arrives, say its number in your next last message.';
 const EXPIRY = new Date(NOW.getTime() + 120 * 60 * 1000).toISOString();
 const LABEL_DELETE = `repos/acme/app/issues/1/labels/${LABEL}`;
 const ASSIGNEE_DELETE = 'repos/acme/app/issues/1/assignees';
@@ -485,6 +500,95 @@ test('N15: dispatch with an empty prompt starts the session with the default pro
   assert.equal(await dispatchCommand(s.ctx, [KEY, '']), 0, errText(s));
   assert.equal(starts(s).length, 1);
   assert.equal(starts(s)[0].argv.at(-1), PROMPT);
+});
+
+/** Write `text` to a file next to the sandbox config and return its path. */
+function argFile(s, name, text) {
+  const file = path.join(path.dirname(s.configFile), name);
+  fs.writeFileSync(file, text, 'utf8');
+  return file;
+}
+
+test('R224: the dispatch help and the command reference quote the default prompt word for word', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const quoted = defaultPrompt('<owner/name#N>');
+  assert.equal(defaultPrompt(KEY), PROMPT);
+  const help = spawnSync(process.execPath, [path.join(root, 'plugin', 'cli', 'bin', 'gvt-fleet.mjs'), 'dispatch', '--help'], { encoding: 'utf8' });
+  assert.equal(help.status, 0, help.stderr);
+  assert.ok(help.stdout.includes(`"${quoted}"`), 'the help quotes the default prompt');
+  const page = fs.readFileSync(path.join(root, 'wiki', 'coordinator', 'workers.md'), 'utf8');
+  assert.ok(page.split(/\r?\n/).includes(quoted), 'workers.md quotes the default prompt on a line of its own');
+});
+
+test('R224: dispatch --prompt-file passes the text of the file unchanged, a single quote and a leading - included', async (t) => {
+  const s = await dispatchSandbox({ t });
+  const text = "-Don't stop: it's \"#1\" and `src/a.mjs`.\nSecond line.";
+  assert.equal(await dispatchCommand(s.ctx, ['--prompt-file', argFile(s, 'prompt.txt', text), KEY]), 0, errText(s));
+  assert.equal(starts(s).length, 1);
+  assert.equal(starts(s)[0].argv.at(-1), text);
+
+  const bom = await dispatchSandbox({ t });
+  assert.equal(await dispatchCommand(bom.ctx, [KEY, '--prompt-file', argFile(bom, 'bom.txt', `${String.fromCharCode(0xfeff)}It's mine.`)]), 0, errText(bom));
+  assert.equal(starts(bom)[0].argv.at(-1), "It's mine.", 'a leading byte order mark is dropped');
+
+  const task = await dispatchSandbox({ t });
+  assert.equal(await dispatchCommand(task.ctx, ['--task', 'acme/app', 'fix-x', '--prompt-file', argFile(task, 'task.txt', "Fix the build, don't push.")]), 0, errText(task));
+  assert.equal(starts(task)[0].argv.at(-1), `Fix the build, don't push. ${TASK_RULE}`);
+});
+
+test('R224: dispatch --also ends the prompt with the group sentence: step 8 of the default prompt, or after a given prompt', async (t) => {
+  const s = await dispatchSandbox({ t });
+  assert.equal(await dispatchCommand(s.ctx, ['--also', 'acme/app#2', '--also', 'app#3', KEY]), 0, errText(s));
+  assert.equal(starts(s)[0].argv.at(-1), `${PROMPT} 8. ${GROUP_SENTENCE}`);
+  assert.deepEqual(s.gh.writes().map((c) => c.key).sort(), ['POST repos/acme/app/issues/1/assignees', 'POST repos/acme/app/issues/1/labels'], 'only the issue itself is claimed');
+
+  const given = await dispatchSandbox({ t });
+  assert.equal(await dispatchCommand(given.ctx, [KEY, 'Fix it. ', '--also', 'acme/app#2', '--also', 'acme/app#3']), 0, errText(given));
+  assert.equal(starts(given)[0].argv.at(-1), `Fix it. ${GROUP_SENTENCE}`);
+});
+
+test('R224: dispatch --owners-file, --owners-version and --group end the prompt with the ownership sentence', async (t) => {
+  const s = await dispatchSandbox({ t });
+  const list = argFile(s, 'owners.txt', 'acme/app#1 owns src/a.mjs; acme/app#2 owns src/b.mjs.\n');
+  assert.equal(await dispatchCommand(s.ctx, ['--owners-file', list, '--owners-version', '3', '--group', 'app#2', KEY]), 0, errText(s));
+  assert.equal(starts(s)[0].argv.at(-1), `${PROMPT} 8. ${OWNERS_SENTENCE}`);
+
+  const given = await dispatchSandbox({ t });
+  const file = argFile(given, 'p.txt', "Fix it, it's small.");
+  const list2 = argFile(given, 'owners.txt', 'acme/app#1 owns src/a.mjs; acme/app#2 owns src/b.mjs');
+  assert.equal(await dispatchCommand(given.ctx, [KEY, '--prompt-file', file, '--group', 'acme/app#2', '--owners-version', '3', '--owners-file', list2]), 0, errText(given));
+  assert.equal(starts(given)[0].argv.at(-1), `Fix it, it's small. ${OWNERS_SENTENCE}`);
+});
+
+test('R224: a bad prompt file, ownership list or linked-group flag exits 64 and calls neither gh nor claude', async (t) => {
+  const s = await dispatchSandbox({ t });
+  const ok = argFile(s, 'ok.txt', 'Fix it.');
+  const empty = argFile(s, 'empty.txt', ' \n');
+  const twoLines = argFile(s, 'two.txt', 'acme/app#1 owns a\nacme/app#2 owns b');
+  const missing = path.join(path.dirname(s.configFile), 'missing.txt');
+  const bad = [
+    [KEY, '--prompt-file', missing],
+    [KEY, '--prompt-file', empty],
+    [KEY, 'Fix it.', '--prompt-file', ok],
+    [KEY, '--prompt-file'],
+    [KEY, '--prompt-file', ok, '--prompt-file', ok],
+    [KEY, '--also', 'acme/app#2', '--owners-file', ok, '--owners-version', '1', '--group', 'acme/app#3'],
+    [KEY, '--owners-file', ok, '--group', 'acme/app#2'],
+    [KEY, '--owners-file', ok, '--owners-version', '1'],
+    [KEY, '--owners-version', '1', '--group', 'acme/app#2'],
+    [KEY, '--owners-file', ok, '--owners-version', '0', '--group', 'acme/app#2'],
+    [KEY, '--owners-file', twoLines, '--owners-version', '1', '--group', 'acme/app#2'],
+    [KEY, '--also', KEY],
+    [KEY, '--also', 'acme/app#2', '--also', 'app#2'],
+    [KEY, '--also', 'other/repo#2'],
+    ['--task', 'acme/app', 'fix-x', '--also', 'acme/app#2'],
+    ['--task', 'acme/app', 'fix-x', 'Fix it.', '--prompt-file', ok],
+  ];
+  for (const args of bad) assert.equal(await dispatchCommand(s.ctx, args), 64, JSON.stringify(args));
+  assert.equal(s.err.length, bad.length, errText(s));
+  assert.deepEqual(s.out, []);
+  assert.equal(s.gh.calls.length, 0);
+  assert.equal(s.fake.calls.length, 0);
 });
 
 test('R63: a second dispatch of a held issue with a listed session makes no GitHub write, starts no session and exits 0', async (t) => {

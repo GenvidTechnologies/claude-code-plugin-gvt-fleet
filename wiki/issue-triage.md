@@ -88,6 +88,14 @@ road block". An issue that the triage closes (folded into another issue, or a
 duplicate) gets none. Done in the triage of #56, #57 and #58: #58 got its road
 block, and #56 and #57 were folded into #37.
 
+Propose the block whose goal text names the surface that the issue changes.
+When no goal text names it, and the issue follows the pattern of an earlier
+issue, propose the road block of that earlier issue before `Standalone`.
+Observed in the triage of #217: it adds a test that ties a reference table to
+the code, as the `R223` tests of #165 do. The analyst proposed `Standalone`,
+the road block of its origin #148, and the coach chose G16, the road block of
+#165.
+
 When the issue already has a road block, report it, and propose a change only
 when it is wrong. The `groom-road-blocks` skill of the workspace can set the
 road block before it starts a triage of the issue.
@@ -427,6 +435,18 @@ also when the issue asks for no release. Observed on #178: its live row, a
 watch line for a worker's side pull request, could not be checked in the
 worker's branch, and the issue did not say so.
 
+An issue that proposes a test that ties a table in the wiki to the code says
+how the test reads each side: which calls or literals in the source give the
+values, and which rows of the table it reads. A row that the test cannot read
+fails the test, so that the row does not drop out of the comparison. When the
+table already matches the code, the issue says that the test is green against
+`main`, and that its red evidence comes only from mutations of the text that
+the test reads, as in the `R223` tests of `test/contract-tables.test.mjs`.
+Observed in triage on #217: the body collected the codes from every
+`add('<code>'` call, which a `Set.prototype.add` call such as `deferred.add`
+in `ready.mjs` would also match. It collected the first cell of each row,
+which reads the header `Code` as a code and drops a row without backticks.
+
 ## Splitting
 
 Split when one issue bundles unrelated concerns, or when a single piece of work
@@ -564,7 +584,7 @@ When a recipe's set would be empty, omit its --remove-label flag.
 - Link dependency: `gh issue comment {id} --body "Blocked by #{other}"`
 - List iterations: `node plugin/cli/bin/gvt-fleet.mjs --workspace <workspace root> --json iteration list GenvidTechnologies/1`, run in a checkout of this repository that is up to date with `origin/main`. `<workspace root>` is the folder of the gvt-fleet workspace, which holds `config/`, `state/` and `repos/`. It writes nothing. Each entry of `iterations` has a `role`: `now`, `next`, `planned` or `completed`. A project with no entry whose `role` is `next` has no next iteration. Ran in the triage of #178.
 - Set coordinator class: `node plugin/cli/bin/gvt-fleet.mjs --workspace <workspace root> --json class {ref} {class}`, run in a checkout of this repository that is up to date with `origin/main`. With `--workspace`, the CLI reads that workspace's config and writes its state. Do not run the workspace's own `bin/gvt-fleet.mjs`: it is the copy of the CLI frozen at the tag `cli-source-moved` (decision record 0023), and the workspace removes it. On 2026-11-25, in the triage of #178, its `bin/gvt-fleet.mjs`, `lib/commands.mjs` and `lib/user-settings.mjs` already differed from this repository's copies. `{ref}` is the issue's `owner/name#{id}`, and `{class}` is `now`, `next` or `later` in lowercase. For `now` or `next` the command adds the issue to the project when it is not in it, and puts its item in the current or the next iteration. For `later` it clears a Now or Next value; it does not add an issue to the project. It reads the value back, and writes the coordinator's cache when the readback agrees and `sync` has read the project. A result with `status` `noop` means that the issue already had the class. A result with `status` `refused` and exit 1 is a closed issue, a project with no Iteration field, or `now` or `next` when the project has no current or no next iteration.
-- Set road block: `node .claude/skills/groom-road-blocks/scripts/set.mjs --apply --dir <work dir> --project GenvidTechnologies/1 "GenvidTechnologies/claude-code-plugin-gvt-fleet#{id}={roadBlock}"`, run at the root of the gvt-fleet workspace. `<work dir>` is a scratch folder for the script's files. `{roadBlock}` is the full name of an option of the `Road block` field, for example `G11 gvt-fleet coach covers the coordinator`. Without `--apply` the script is a dry run: it prints the field's options and, per issue, the value it would write (for example `…#{id}: not in the project; would add the issue to the project and write {roadBlock}`), writes nothing, and exits 0. Run it once without `--apply` and show that line to the coach as the preview of the write. Observed in the triage of #212: the recipe had no `--apply`, and its run printed `dry run: nothing written (add --apply)` with exit 0. With `--apply`, the script adds the issue to the project when it is not in it, sets the value, and reads it back. It prints `OK <option>` per issue, and exits 1 on `MISMATCH` or on a name that is not an option. Used in the triage of #58. From a worktree-isolated session, run it in the PowerShell tool as `Set-Location <workspace root>; node .claude/skills/groom-road-blocks/scripts/set.mjs …`, and read `$LASTEXITCODE`. That form ran in the triage of #62. The Bash form `cd <workspace root> && node …` was not tried there.
+- Set road block: `node .claude/skills/groom-road-blocks/scripts/set.mjs --apply --dir <work dir> --project GenvidTechnologies/1 "GenvidTechnologies/claude-code-plugin-gvt-fleet#{id}={roadBlock}"`, run at the root of the gvt-fleet workspace. `<work dir>` is a scratch folder for the script's files. `{roadBlock}` is the full name of an option of the `Road block` field, for example `G11 gvt-fleet coach covers the coordinator`. Without `--apply` the script is a dry run: it prints the field's options and, per issue, the value it would write (for example `…#{id}: not in the project; would add the issue to the project and write {roadBlock}`), writes nothing, and exits 0. Run it once without `--apply` and show that line to the coach as the preview of the write. Observed in the triage of #212: the recipe had no `--apply`, and its run printed `dry run: nothing written (add --apply)` with exit 0. With `--apply`, the script adds the issue to the project when it is not in it, sets the value, and reads it back. It prints `OK <option>` per issue, and exits 1 on `MISMATCH` or on a name that is not an option. Used in the triage of #58. From a worktree-isolated session, run it in the PowerShell tool as `Set-Location <workspace root>; node .claude/skills/groom-road-blocks/scripts/set.mjs …`, and read `$LASTEXITCODE`. That form ran in the triage of #62. The Bash form `cd <workspace root> && node …` was not tried there. When the dry run is refused, read the option names with `gh api graphql -f query='query{organization(login:"GenvidTechnologies"){projectV2(number:1){field(name:"Road block"){... on ProjectV2SingleSelectField{options{name description}}}}}}'`, which writes nothing, and show the coach the planned `{roadBlock}` value as the preview. Observed in the triage of #217: the auto-mode classifier refused the dry run in the PowerShell form as a destructive action, and the run with `--apply`, made after the coach's approval, ran.
 - Stamp triaged: `gh issue edit {id} --add-label {triagedLabel}`
 
 Read the labels back after this edit: confirm the issue now carries exactly the intended labels before it is stamped triaged (use the tracker's read-one query, or the native issue view).

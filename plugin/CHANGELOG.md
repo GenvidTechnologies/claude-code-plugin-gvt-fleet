@@ -7,6 +7,11 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **One status line for every fleet on the machine.** In plugin mode, `install-hooks` sets `statusLine` to `node "<launcher>" --data-dir "<plugin data folder>"`, with no workspace, and the status-line helper records the Claude usage limits in `rate-limits.json` of the plugin data folder. `install-hooks` in any workspace writes the same command, so two workspaces no longer take the status line from each other, and a second run in either prints `noop`. A status line of the older form, which named a workspace, is replaced in place. `status --json` reports as `rateLimits` the newer of its own `state/rate-limits.json` and the shared snapshot (#2; decision record 0028).
+  - **Consumers:** the contract number does not change. No key changes. Run `install-hooks` once after the update.
+
 ## [0.9.0] - 2026-11-30
 
 ### Changed

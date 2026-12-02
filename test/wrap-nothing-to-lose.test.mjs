@@ -1,6 +1,6 @@
 process.env.GVT_FLEET_FAKE_ONLY = '1';
 
-// wrap's nothing-to-lose proof (#103): the work merged through pull requests that do not close the issue.
+// wrap's nothing-to-lose proof (workspace #103): the work merged through pull requests that do not close the issue.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -183,13 +183,13 @@ test('R195: wrap with nothing left on disk refuses an open issue and names both 
   ]);
 });
 
-// ---- #128: a merged pull request at the tip that does not close the issue ----
+// ---- workspace #128: a merged pull request at the tip that does not close the issue ----
 
 const closingRead = (s) => ({ readClosingPrs: () => readClosingPrs(s.deps.gh, 'acme/app', 1) });
 const liveClosing = (number) => ({ number, state: 'MERGED', headRefName: BRANCH, repository: { nameWithOwner: 'acme/app' } });
 
 /**
- * The case of #128: the issue branch has a commit of its own, pushed with an upstream, and PR #12 from it, at its tip, was
+ * The case of workspace #128: the issue branch has a commit of its own, pushed with an upstream, and PR #12 from it, at its tip, was
  * squash-merged into main with `Part of #1` (no closing keyword). `closing` is what the live read of the closing pull
  * requests returns, `issueState` the state of the issue, `refs` its timeline.
  */

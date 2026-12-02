@@ -184,7 +184,7 @@ test('R190: class exits 2 for a repo with no project and 64 for an unknown class
   assert.deepEqual(s.fake.gh.calls, []);
 });
 
-// ---- a project of another owner (#143): the issue side lists no item ----
+// ---- a project of another owner (workspace #143): the issue side lists no item ----
 
 test('R202: class now on a cross-org item in a planned iteration finds it on the project side, changes it and reads it back', async (t) => {
   const s = await classSandbox(t, { crossOrg: true, items: [{ key: KEY, iterationId: 'i_p1' }] });

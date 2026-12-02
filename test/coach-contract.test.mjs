@@ -496,7 +496,7 @@ const OK = { code: 0, stdout: '', stderr: '' };
  * A dispatch sandbox with one held lease for acme/app#1, as `worktree create` leaves it. With `worktree`, a real linked worktree
  * on branch worktree-app-1 (committed and pushed) and its session. `pr` answers the pull request lookup.
  */
-// `closing` lists pull request #12 (the first one `pr` returns) as closing the issue, which `wrap` needs (#128).
+// `closing` lists pull request #12 (the first one `pr` returns) as closing the issue, which `wrap` needs (workspace #128).
 async function worktreeSandbox(t, { worktree = true, pr = () => ({ data: [] }), state = 'working', rm = null, closing = false } = {}) {
   let s;
   const rmFully = async () => {

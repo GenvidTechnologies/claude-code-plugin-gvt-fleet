@@ -67,7 +67,7 @@ function write(dir, rel, text) {
   fs.writeFileSync(path.join(dir, rel), text);
 }
 
-test('R225: outside a git repository the guard exits 2 with an error line, and never reports clean', (t) => {
+test('R228: outside a git repository the guard exits 2 with an error line, and never reports clean', (t) => {
   const root = makeTempDir(t, 'gvt-fleet-leak-');
   const dir = path.join(root, 'plain');
   fs.mkdirSync(dir);
@@ -77,7 +77,7 @@ test('R225: outside a git repository the guard exits 2 with an error line, and n
   assert.ok(!r.stdout.includes(CLEAN), r.stdout);
 });
 
-test('R225: in a git repository with no file to scan the guard exits 2', (t) => {
+test('R228: in a git repository with no file to scan the guard exits 2', (t) => {
   const { root, dir } = repo(t);
   const r = guard(dir, root);
   assert.equal(r.status, 2, r.stdout + r.stderr);
@@ -85,7 +85,7 @@ test('R225: in a git repository with no file to scan the guard exits 2', (t) => 
   assert.ok(!r.stdout.includes(CLEAN), r.stdout);
 });
 
-test('R225: when grep cannot read a tracked file the guard exits 2 and names the file', (t) => {
+test('R228: when grep cannot read a tracked file the guard exits 2 and names the file', (t) => {
   const { root, dir } = repo(t);
   write(dir, 'a.txt', 'clean\n');
   write(dir, 'gone.txt', 'clean\n');
@@ -98,7 +98,7 @@ test('R225: when grep cannot read a tracked file the guard exits 2 and names the
   assert.ok(!r.stdout.includes(CLEAN), r.stdout);
 });
 
-test('R225: with a file list too long for one grep run and one planted match the guard exits 1', (t) => {
+test('R228: with a file list too long for one grep run and one planted match the guard exits 1', (t) => {
   const { root, dir } = repo(t);
   // About 200 KB of paths: more than the xargs command buffer of a Linux runner (128 KiB)
   // and of Git Bash (about 22 KiB here), so xargs runs grep several times.
@@ -112,7 +112,7 @@ test('R225: with a file list too long for one grep run and one planted match the
   assert.ok(!r.stdout.includes(CLEAN), r.stdout);
 });
 
-test('R225: on a clean repository the guard exits 0, and with one planted match it exits 1', (t) => {
+test('R228: on a clean repository the guard exits 0, and with one planted match it exits 1', (t) => {
   const { root, dir } = repo(t);
   write(dir, 'a.txt', 'clean\n');
   write(dir, 'b/c.md', 'also clean\n');

@@ -54,6 +54,28 @@ export function readRateLimits(stateDir) {
   }
 }
 
+/**
+ * The newest snapshot of those in `dirs`, by observed_at, or null when none can be read. `status`
+ * reads its own state folder and the plugin data folder that every workspace shares (ADR 0028), so
+ * a snapshot left in state/ by the older status line does not hide a newer shared one.
+ */
+export function readNewestRateLimits(dirs) {
+  let best = null;
+  let bestAt = -Infinity;
+  for (const dir of dirs) {
+    if (typeof dir !== 'string') continue;
+    const snap = readRateLimits(dir);
+    if (snap === null) continue;
+    const at = Date.parse(snap.observed_at);
+    const time = Number.isFinite(at) ? at : -Infinity;
+    if (best === null || time > bestAt) {
+      best = snap;
+      bestAt = time;
+    }
+  }
+  return best;
+}
+
 export function recordRateLimits(stateDir, payload, { now = new Date(), writer = writeJsonAtomicRetry } = {}) {
   try {
     const windows = extractWindows(payload);

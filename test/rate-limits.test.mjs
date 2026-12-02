@@ -7,7 +7,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TMP_INFIX, writeJsonAtomicRetry } from '../plugin/cli/lib/atomic-write.mjs';
-import { recordRateLimits, readRateLimits, snapshotFile } from '../plugin/cli/lib/rate-limits.mjs';
+import {
+  readNewestRateLimits,
+  recordRateLimits,
+  readRateLimits,
+  snapshotFile,
+} from '../plugin/cli/lib/rate-limits.mjs';
+import { pluginDataDir, sharedDataDir } from '../plugin/cli/lib/plugin-install.mjs';
 
 const fixture = path.join(path.dirname(fileURLToPath(import.meta.url)), 'fixtures', 'probe-events.jsonl');
 const fixtureLines = fs.readFileSync(fixture, 'utf8').split('\n');
@@ -162,4 +168,31 @@ test('NF-concurrent: writeJsonAtomicRetry retries on EPERM and gives up silently
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('R225: the newest snapshot by observed_at wins, an unreadable one is skipped, and none gives null', () => {
+  const a = tempDir();
+  const b = tempDir();
+  const c = tempDir();
+  try {
+    const older = { v: 1, observed_at: '2026-11-03T15:00:00.000Z', session_id: 'A' };
+    const newer = { v: 1, observed_at: '2026-11-03T15:05:00.000Z', session_id: 'B' };
+    fs.writeFileSync(snapshotFile(a), JSON.stringify(older));
+    fs.writeFileSync(snapshotFile(b), JSON.stringify(newer));
+    fs.writeFileSync(snapshotFile(c), '{not json');
+    assert.deepEqual(readNewestRateLimits([a, b, c]), newer);
+    assert.deepEqual(readNewestRateLimits([b, a, null]), newer);
+    assert.deepEqual(readNewestRateLimits([c, a]), older);
+    assert.equal(readNewestRateLimits([c, null, tempDir()]), null);
+  } finally {
+    for (const d of [a, b, c]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
+test('R225: the shared data folder is null under GVT_FLEET_FAKE_ONLY unless a home or CLAUDE_PLUGIN_DATA is given', () => {
+  assert.equal(sharedDataDir({ env: { GVT_FLEET_FAKE_ONLY: '1' } }), null);
+  assert.equal(sharedDataDir({ env: { GVT_FLEET_FAKE_ONLY: '1', CLAUDE_PLUGIN_DATA: 'C:/data/fleet' } }), path.resolve('C:/data/fleet'));
+  assert.equal(sharedDataDir({ home: 'C:/home/someone', env: { GVT_FLEET_FAKE_ONLY: '1' } }), pluginDataDir({ home: 'C:/home/someone' }));
+  assert.equal(pluginDataDir({ home: 'C:/home/someone' }), path.join('C:/home/someone', '.claude', 'plugins', 'data', 'gvt-fleet-gvt-plugins'));
+  assert.equal(sharedDataDir({ env: {} }), pluginDataDir({ home: os.homedir() }));
 });

@@ -39,3 +39,5 @@ The decision records of this plugin and of the gvt-fleet CLI that it ships, in M
 - [0025](0025-remove-a-worktree-whose-session-is-gone-with-git-after-the-same-checks.md) - Remove a worktree whose session is gone with git, after the same checks
 - [0026](0026-pass-the-discard-consent-of-claude-rm-for-a-proven-tip.md) - Pass the discard consent of claude rm for a proven tip
 - [0027](0027-the-coordinator-owns-the-dispatch-prompt.md) - The coordinator owns the dispatch prompt
+- [0028](0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - Keep the usage-limit snapshot in the plugin data folder
+- [0029](0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - Find the other fleets through a registry in the plugin data folder

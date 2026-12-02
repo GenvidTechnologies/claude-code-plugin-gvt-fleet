@@ -7,6 +7,18 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **One status line for every fleet on the machine.** In plugin mode, `install-hooks` sets `statusLine` to `node "<launcher>" --data-dir "<plugin data folder>"`, with no workspace, and the status-line helper records the Claude usage limits in `rate-limits.json` of the plugin data folder. `install-hooks` in any workspace writes the same command, so two workspaces no longer take the status line from each other, and a second run in either prints `noop`. A status line of the older form, which named a workspace, is replaced in place. `status --json` reports as `rateLimits` the newer of its own `state/rate-limits.json` and the shared snapshot (#2; decision record 0028).
+  - **Consumers:** the contract number does not change. No key changes. Run `install-hooks` once after the update.
+
+### Added
+
+- **`check-config` warns about a repository that another fleet on the machine also lists.** It records its workspace in `workspaces.json` of the plugin data folder, reads `config/repos.json` of every other workspace listed there, and prints `warning: <owner/name> is also listed by the workspace <path>` on stderr for each shared repository. `--json` adds `overlaps`, `[{repo, workspace}]`. A warning does not change the exit code (#2; decision record 0029).
+  - **Consumers:** the contract number does not change. `overlaps` is a new key, which the coach skill does not read.
+- **The coach skill says how to run one coach session per fleet, and shows the overlap warnings.** Its preflight shows each `warning:` line of `check-config` and goes on. The command reference gets a section, "Running two fleets on one machine": one coach session and one workspace per fleet, what the fleets share (the plugin, its hooks, the status line, the Claude usage limits and the GitHub API budget, which `rateReserve` counts for the whole account), and the known limits (#2).
+  - **Consumers:** the contract number does not change. No key changes.
+
 ### Fixed
 
 - **The `wrap` help names the follow-up issue of this repository.** The help said "(#82)" for the follow-up on the branch checked out in a worker's worktree, a number of the coordinator workspace's tracker; #82 of this repository is another issue. It now says "(#120)". The comments of the CLI code, tests and CI that cited workspace issues as a bare `#N` now read "workspace #N" (#149).

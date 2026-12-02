@@ -1,6 +1,7 @@
 // Finds the installed gvt-fleet plugin and builds the status-line launcher that install-hooks
 // writes in plugin mode (ADR 0021).
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 
 export const FLEET_PLUGIN_KEY = 'gvt-fleet@gvt-plugins';
@@ -46,10 +47,29 @@ export function detectPluginMode({ home, env = {}, readFile } = {}) {
   if (root === null) return null;
   if (!isFile(path.join(root, CLI_FOLDER, 'bin', 'gvt-fleet-hook.mjs'))) return null;
   if (!isFile(path.join(root, 'hooks', 'hooks.json'))) return null;
-  const dataDir = env.CLAUDE_PLUGIN_DATA
+  const dataDir = pluginDataDir({ home, env });
+  return { root, dataDir, launcher: path.join(dataDir, LAUNCHER_NAME) };
+}
+
+/** The plugin data folder: CLAUDE_PLUGIN_DATA when set, else <home>/.claude/plugins/data/gvt-fleet-gvt-plugins. */
+export function pluginDataDir({ home, env = {} }) {
+  return env.CLAUDE_PLUGIN_DATA
     ? path.resolve(env.CLAUDE_PLUGIN_DATA)
     : path.join(home, '.claude', 'plugins', 'data', FLEET_PLUGIN_KEY.replace('@', '-'));
-  return { root, dataDir, launcher: path.join(dataDir, LAUNCHER_NAME) };
+}
+
+/**
+ * The plugin data folder that every workspace on the machine shares, for a command that reads or
+ * writes a machine-level file (ADR 0028). `home` is the injected home folder, if any. Under
+ * GVT_FLEET_FAKE_ONLY with no injected home and no CLAUDE_PLUGIN_DATA, it is null, so a test never
+ * reads or writes the real home's data folder.
+ */
+export function sharedDataDir({ home, env = process.env }) {
+  if (home === undefined || home === null) {
+    if (env.GVT_FLEET_FAKE_ONLY === '1' && !env.CLAUDE_PLUGIN_DATA) return null;
+    return pluginDataDir({ home: os.homedir(), env });
+  }
+  return pluginDataDir({ home, env });
 }
 
 /**

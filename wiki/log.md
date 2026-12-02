@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-01
 
+* **Update**: `wiki/schema.md`, Issue references (#98). The rule lists the form "the workspace repository's #N", which `wiki/decisions/index.md` and records 0013, 0018 and 0023 use, and says that the `R227` test in `test/wiki.test.mjs` checks the rule for records 0001 to 0023, with the bare references to this repository that the records hold. No `raw/` capture drove this run: the source is issue #98.
+
 * **Update**: `wiki/coordinator/worktrees.md` (#99). The follow-up of `worktree remove` for a cherry-picked commit names #119, and the follow-up of the `checkedOutBranch` key names #120: the copies here of workspace #81 and workspace #82, which a reader of this repository can open. The other workspace references on the reference pages name closed workspace issues with no copy, so they stay. No `raw/` capture drove this run: the source is issue #99.
 
 ## 2026-11-30

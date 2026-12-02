@@ -197,7 +197,9 @@ conversation context.**
    - `Notification` types (`idle_prompt`, `permission_prompt`,
      `agent_needs_input`, `quota_auto_resume_*`).
    - Status line JSON `rate_limits.{five_hour,seven_day}.{used_percentage,resets_at}`,
-     written to `state/rate-limits.json` by the `gvt-fleet` status-line helper,
+     written to `rate-limits.json` in the plugin data folder, shared by every
+     workspace on the machine (ADR 0028; `state/rate-limits.json` in
+     user-settings mode), by the `gvt-fleet` status-line helper,
      which `gvt-fleet install-hooks` puts in front of the user's own status-line
      command. Plugins can't ship the main status line.
 3. The coordinator governs one shared quota. Above a threshold it stops starting

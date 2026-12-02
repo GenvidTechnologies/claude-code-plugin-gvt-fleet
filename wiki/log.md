@@ -4,6 +4,16 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-01
+
+* **Update**: `wiki/coordinator.md`, `wiki/configuration.md`, `wiki/coordinator/reading.md` (#2). A new section, **Running two fleets on one machine**, listed in the Contents: one coach session and one workspace per fleet, what the fleets share, the overlap warning and the known limits. `rateReserve` and `sync` say that the GitHub API budget is the account's, shared by every fleet. No `raw/` capture drove this run: the source is issue #2.
+
+* **Creation**: `wiki/decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.
+* **Update**: `wiki/coordinator/reading.md`, `wiki/coordinator/coach-skill-contract.md`, `wiki/coordinator.md` (#2). `check-config` records its workspace in `workspaces.json` of the plugin data folder and warns about each repository that another registered workspace also lists; `--json` adds `overlaps`, listed on the contract page as a key the skill does not read; the state table lists the two files of the plugin data folder. No `raw/` capture drove this run: the source is issue #2.
+
+* **Creation**: `wiki/decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.
+* **Update**: `wiki/coordinator/session-state.md`, `wiki/coordinator/workers.md`, `wiki/coordinator.md`, `wiki/design.md` (#2). In plugin mode the status line is `node "<launcher>" --data-dir "<data folder>"` with no workspace, the helper records the usage limits in the data folder, the older form is replaced in place, and `status --json` reports the newer of the two snapshots as `rateLimits`. No `raw/` capture drove this run: the source is issue #2.
+
 ## 2026-11-30
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #217). Road block: when no goal text names the issue's surface, propose the road block of the earlier issue whose pattern the issue follows, before `Standalone`. Required fields: an issue that proposes a test that ties a wiki table to the code says how the test reads each side, fails on a row it cannot read, and says when the test is green against `main`. The "Set road block" recipe gives a read-only query of the option names for when the dry run is refused. No `raw/` capture drove this run: the source is the triage of #217.

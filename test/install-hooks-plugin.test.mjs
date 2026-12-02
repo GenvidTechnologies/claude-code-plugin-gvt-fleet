@@ -24,7 +24,8 @@ const fwd = (p) => p.split(path.sep).join('/');
 
 const W = 'C:/work/fleet';
 const B = 'C:/tools/gvt-fleet';
-const L = `C:/home/someone/.claude/plugins/data/gvt-fleet-gvt-plugins/${LAUNCHER_NAME}`;
+const D = 'C:/home/someone/.claude/plugins/data/gvt-fleet-gvt-plugins';
+const L = `${D}/${LAUNCHER_NAME}`;
 const EVENTS = ['SessionStart', 'Notification', 'Stop', 'StopFailure', 'SessionEnd', 'PreToolUse'];
 const isOursHook = (c) => /\/bin\/gvt-(fleet|loop)-hook\.mjs" --workspace /.test(c);
 const ourHookCommands = (settings) =>
@@ -105,7 +106,7 @@ test('R209: plugin mode removes every hook entry of ours, keeps the user hooks, 
   assert.deepEqual(ourHookCommands(plan.next), []);
   // Every user hook of the fixture is still there, in order.
   for (const ev of Object.keys(input.hooks)) assert.deepEqual(plan.next.hooks[ev] ?? [], input.hooks[ev], ev);
-  assert.equal(plan.next.statusLine.command, `node "${L}" --workspace "${W}" --chain ${input.statusLine.command}`);
+  assert.equal(plan.next.statusLine.command, `node "${L}" --data-dir "${D}" --chain ${input.statusLine.command}`);
   for (const ev of EVENTS) {
     const removed = plan.changes.includes(`hooks.${ev}: remove our entry (the gvt-fleet plugin runs the hook)`);
     assert.ok(removed, ev);
@@ -120,14 +121,14 @@ test('R209: plugin mode on a file with no entries of ours adds no hook entry and
   const plan = planSettings(input, { workspace: W, launcher: L });
   assert.deepEqual(ourHookCommands(plan.next), []);
   for (const ev of Object.keys(input.hooks)) assert.deepEqual(plan.next.hooks[ev], input.hooks[ev], ev);
-  assert.equal(plan.next.statusLine.command, `node "${L}" --workspace "${W}" --chain ${input.statusLine.command}`);
+  assert.equal(plan.next.statusLine.command, `node "${L}" --data-dir "${D}" --chain ${input.statusLine.command}`);
 });
 
 test('R209: an event whose only group held our entry loses the key in plugin mode', () => {
   const installed = planSettings({}, { workspace: W, scripts: B }).next;
   const plan = planSettings(installed, { workspace: W, scripts: B, launcher: L });
   assert.deepEqual(plan.next.hooks, {});
-  assert.equal(plan.next.statusLine.command, `node "${L}" --workspace "${W}"`);
+  assert.equal(plan.next.statusLine.command, `node "${L}" --data-dir "${D}"`);
 });
 
 test('R209: going back from plugin mode to an install with no cli/ writes the hook entries again', () => {
@@ -169,8 +170,8 @@ test('R209: install-hooks in plugin mode writes the launcher, removes our hook e
   assert.ok(s.outs.includes(`launcher: write ${launcher}`));
   const after = s.read();
   assert.deepEqual(ourHookCommands(after), []);
-  // The sandbox state folder is not <W>/state, so --state-dir comes between the workspace and the chain.
-  assert.ok(after.statusLine.command.startsWith(`node "${fwd(launcher)}" --workspace "${W}" --state-dir "`), after.statusLine.command);
+  // The status line names the data folder only: no workspace, and no --state-dir (ADR 0028).
+  assert.ok(after.statusLine.command.startsWith(`node "${fwd(launcher)}" --data-dir "${fwd(path.dirname(launcher))}" --chain `), after.statusLine.command);
   assert.ok(after.statusLine.command.includes(' --chain '));
   s.outs.length = 0;
   assert.equal(await installHooksCommand(s.ctx, []), 0);
@@ -245,4 +246,69 @@ test('R210: with no plugin copy and nothing chained the launcher prints nothing 
   const r = await runLauncher(tmp(), ['--workspace', tmp()], payload());
   assert.equal(r.code, 0);
   assert.equal(r.stdout.length, 0);
+});
+
+// ---- one status line for every workspace (R225, ADR 0028) ----
+
+test('R225: in plugin mode the status line names no workspace, so the plan for a second workspace changes nothing', () => {
+  const first = planSettings(fixture(), { workspace: W, scripts: B, launcher: L });
+  assert.doesNotMatch(first.next.statusLine.command, /--workspace|--state-dir/);
+  const other = planSettings(first.next, { workspace: 'D:/work/public-fleet', stateDir: 'D:/elsewhere/state', scripts: B, launcher: L });
+  assert.deepEqual(other.changes, []);
+});
+
+test('R225: a launcher status line that names a workspace moves to --data-dir and keeps the chained command', () => {
+  const input = fixture();
+  const old = { ...input, statusLine: { type: 'command', command: `node "${L}" --workspace "${W}" --state-dir "C:/x/state" --chain ${input.statusLine.command}` } };
+  const plan = planSettings(old, { workspace: 'D:/work/public-fleet', scripts: B, launcher: L });
+  assert.equal(plan.next.statusLine.command, `node "${L}" --data-dir "${D}" --chain ${input.statusLine.command}`);
+  assert.ok(plan.changes.includes(`statusLine: record the usage limits in ${D}, for every workspace`), plan.changes.join('\n'));
+  assert.equal(plan.hadOurs, true);
+});
+
+test('R225: going back from plugin mode replaces a --data-dir status line with the workspace form', () => {
+  const input = fixture();
+  const plugin = planSettings(input, { workspace: W, launcher: L }).next;
+  const back = planSettings(plugin, { workspace: W, scripts: B });
+  assert.equal(back.next.statusLine.command, `node "${B}/bin/gvt-fleet-statusline.mjs" --workspace "${W}" --chain ${input.statusLine.command}`);
+});
+
+test('R225: after install-hooks has run in two workspaces, --dry-run in either one reports noop', async () => {
+  const { home } = fakeHome();
+  const root = tmp();
+  const settingsPath = path.join(root, 'settings.json');
+  fs.writeFileSync(settingsPath, JSON.stringify(fixture(), null, 2) + '\n');
+  const outs = [];
+  const ctxFor = (workspace) => ({
+    repoRoot: workspace, cliRoot: B, stateDir: path.join(root, path.basename(workspace), 'state'), json: false,
+    log: { append() {} },
+    out: (x) => outs.push(x),
+    err: (x) => outs.push(x),
+    paths: { claudeSettings: settingsPath, workspace, home },
+    env: {},
+    clock: { now: () => new Date(), sleep: async () => {} },
+  });
+  const one = ctxFor('C:/work/private-fleet');
+  const two = ctxFor('C:/work/public-fleet');
+  assert.equal(await installHooksCommand(one, []), 0, outs.join('\n'));
+  assert.equal(await installHooksCommand(two, []), 0, outs.join('\n'));
+  for (const ctx of [one, two]) {
+    outs.length = 0;
+    assert.equal(await installHooksCommand(ctx, ['--dry-run']), 0);
+    assert.deepEqual(outs, [`${settingsPath}: noop`], ctx.paths.workspace);
+  }
+});
+
+test('R225: the launcher with --data-dir records the limits in that folder, and in no workspace', async () => {
+  const { home } = fakeHome({ copyCode: true });
+  const data = path.join(home, '.claude', 'plugins', 'data', 'gvt-fleet-gvt-plugins');
+  const input = payload();
+  const direct = await runScript(fake, ['3'], { input });
+  const r = await runLauncher(home, ['--data-dir', data, '--chain', process.execPath, fake, '3'], input);
+  assert.equal(r.code, 3, r.stderr.toString());
+  assert.ok(r.stdout.equals(direct.stdout));
+  const snap = JSON.parse(fs.readFileSync(path.join(data, 'rate-limits.json'), 'utf8'));
+  assert.equal(snap.five_hour.used_percentage, 34);
+  // The helper resolved no workspace: the folder above the plugin's cli/bin holds no state/.
+  assert.equal(fs.existsSync(path.join(home, '.claude', 'plugins', 'cache', 'gvt-plugins', 'gvt-fleet', '0.5.0', 'cli', 'state')), false);
 });

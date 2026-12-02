@@ -25,7 +25,7 @@ The file is one JSON object. `version` is required and must be `1`. The loader r
 | `version` | number | Required. Must be `1`. |
 | `claimAccount` | string | The GitHub login that claims issues. An issue assigned to any other login is not ready (`assigned-to-other`). |
 | `leaseMinutes` | number >= 0 | Length of a claim lease. |
-| `rateReserve` | number >= 0 | GitHub API budget that sync leaves unused: sync stops when the remaining rate-limit points fall below it. Default 0. |
+| `rateReserve` | number >= 0 | GitHub API budget that sync leaves unused: sync stops when the remaining rate-limit points fall below it. Default 0. The budget is the GitHub account's, and every fleet on the account draws from it, so the reserve counts the other fleets' calls too (see [Running two fleets on one machine](coordinator.md#running-two-fleets-on-one-machine)). |
 | `fullSyncHours` | number >= 0 | Hours since a repo's last full sync after which the next sync of that repo is a full sync instead of an incremental one. Default 24. |
 | `repos` | array | Required. One entry per managed repo. |
 

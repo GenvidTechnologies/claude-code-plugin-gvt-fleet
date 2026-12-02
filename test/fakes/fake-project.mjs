@@ -1,7 +1,7 @@
 // A stateful fake of one GitHub project with an Iteration field, at the gh boundary. It answers the
 // operations of lib/projects.mjs and lib/sync.mjs (ProjectField, SyncProject, IssueItems, RepoItems, ItemValue and the
 // mutations UpdateIterations, AddProjectItem, SetItemIteration, ClearItemIteration) and applies
-// GitHub's rule as probed on 2026-11-12 (#108): an iteration update that leaves out an existing id
+// GitHub's rule as probed on 2026-11-12 (workspace #108): an iteration update that leaves out an existing id
 // deletes that iteration and clears its items.
 
 import { createFakeGh } from './fake-gh.mjs';
@@ -57,7 +57,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
           },
         }
       : null;
-  // GitHub's answer when the project has no Iteration field (read live on 2026-11-12, #108).
+  // GitHub's answer when the project has no Iteration field (read live on 2026-11-12, workspace #108).
   const missingField = () =>
     state.fieldId
       ? null
@@ -97,7 +97,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
       const key = `${vars.owner}/${vars.name}#${vars.number}`;
       const issue = state.issues[key];
       if (!issue) return { data: { repository: { issue: null } }, errors: [{ type: 'NOT_FOUND', message: 'not found' }] };
-      // GitHub lists no item of a project whose owner is not the repository's owner (read live 2026-11-16, #143).
+      // GitHub lists no item of a project whose owner is not the repository's owner (read live 2026-11-16, workspace #143).
       const mine = crossOrg ? [] : state.items.filter((it) => it.key === key);
       return ok({
         repository: {
@@ -109,7 +109,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
         },
       });
     },
-    // The project side, filtered by `repo:<owner/name>`; shapes read live on 2026-11-16 (#143).
+    // The project side, filtered by `repo:<owner/name>`; shapes read live on 2026-11-16 (workspace #143).
     RepoItems: (vars) => {
       if (vars.projectId !== state.projectId) {
         return { data: { node: null }, errors: [{ type: 'NOT_FOUND', path: ['node'], message: `Could not resolve to a node with the global id of '${vars.projectId}'` }] };
@@ -139,13 +139,13 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     UpdateIterations: (vars, query) => {
       const listed = parseIterationsLiteral(query);
       state.updates.push(listed);
-      // GitHub refuses the whole update for an iteration of zero days (probed 2026-11-22, #202, on
+      // GitHub refuses the whole update for an iteration of zero days (probed 2026-11-22, workspace #202, on
       // one that ended today; the message names completed iterations).
       if (listed.some((it) => it.duration < 1)) {
         return { data: { updateProjectV2Field: null }, errors: [{ type: 'UNPROCESSABLE', path: ['updateProjectV2Field'], message: 'Settings completed iterations duration must be greater than 0' }] };
       }
       // An iteration that overlaps one before it is dropped with no error, the same start date
-      // included (probed 2026-11-22, #202: of two listed on one day, the second was dropped).
+      // included (probed 2026-11-22, workspace #202: of two listed on one day, the second was dropped).
       const kept = [];
       for (const it of [...listed].sort((a, b) => a.startDate.localeCompare(b.startDate))) {
         if (kept.length > 0 && it.startDate < endDay(kept.at(-1))) continue;

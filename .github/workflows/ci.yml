@@ -20,9 +20,9 @@ jobs:
     # A windows-latest runner has 2 cores, and the tests are CPU-bound on
     # starting git and node processes: running more files at once on one
     # runner only slows each test down. Each shard is its own runner, so the
-    # shards add cores (#76). scripts/ci-shard.mjs gives whole files to the
+    # shards add cores (workspace #76). scripts/ci-shard.mjs gives whole files to the
     # shards by their time in scripts/shard-times.json; node's --test-shard
-    # split by name and left one shard twice as long as another (#157). Keep
+    # split by name and left one shard twice as long as another (workspace #157). Keep
     # each test file small, and refresh the times file when the split drifts.
     name: tests (shard ${{ matrix.shard }}/3)
     runs-on: windows-latest

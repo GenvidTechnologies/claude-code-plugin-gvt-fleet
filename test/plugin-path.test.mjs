@@ -54,7 +54,7 @@ test('R10: a missing installed_plugins.json error names the file', () => {
   );
 });
 
-// R206: a shipped CLI states its gvt-dev requirement (#142, ADR 0020).
+// R206: a shipped CLI states its gvt-dev requirement (workspace #142, ADR 0020).
 
 const BIN = path.join(repoRoot, 'plugin', 'cli', 'bin', 'gvt-fleet.mjs');
 const made = [];

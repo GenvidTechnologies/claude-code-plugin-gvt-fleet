@@ -962,3 +962,34 @@ test('R217: a done worker whose last hook record has no message has detail null'
   assert.equal(gone([bg({ state: 'done' })], rec('PreToolUse', 'S1', { tool_name: 'Bash' })).detail, null);
   assert.equal(join({ leases: [lease()], agents: [bg({ state: 'done' })] }).workers[0].detail, null);
 });
+
+test('R225: status --json in two workspaces reports the snapshot of the shared plugin data folder when it is the newest', async (t) => {
+  const home = makeTempDir(t, 'gvt-fleet-home-');
+  const data = path.join(home, '.claude', 'plugins', 'data', 'gvt-fleet-gvt-plugins');
+  fs.mkdirSync(data, { recursive: true });
+  const shared = { v: 1, observed_at: '2026-11-04T09:59:00.000Z', session_id: 'S1', five_hour: { used_percentage: 42, resets_at: 1793720000 } };
+  fs.writeFileSync(path.join(data, 'rate-limits.json'), JSON.stringify(shared), 'utf8');
+  const older = { v: 1, observed_at: '2026-11-04T08:00:00.000Z', session_id: 'S0', five_hour: { used_percentage: 5, resets_at: 1793700000 } };
+  const views = [];
+  for (const rateLimits of [older, null]) {
+    const s = await sandbox(t, { rateLimits });
+    s.ctx.paths.home = home;
+    s.ctx.env = {};
+    assert.equal(await statusCommand(s.ctx, []), 0, s.err.join('\n'));
+    views.push(JSON.parse(s.out.join('\n')).rateLimits);
+  }
+  assert.deepEqual(views, [shared, shared]);
+});
+
+test('R225: status --json keeps its own snapshot when it is newer than the shared one', async (t) => {
+  const home = makeTempDir(t, 'gvt-fleet-home-');
+  const data = path.join(home, '.claude', 'plugins', 'data', 'gvt-fleet-gvt-plugins');
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(data, 'rate-limits.json'), JSON.stringify({ v: 1, observed_at: '2026-11-04T08:00:00.000Z', session_id: 'S0' }), 'utf8');
+  const own = { v: 1, observed_at: '2026-11-04T09:59:00.000Z', session_id: 'S1', seven_day: { used_percentage: 7, resets_at: 1794000000 } };
+  const s = await sandbox(t, { rateLimits: own });
+  s.ctx.paths.home = home;
+  s.ctx.env = {};
+  assert.equal(await statusCommand(s.ctx, []), 0, s.err.join('\n'));
+  assert.deepEqual(JSON.parse(s.out.join('\n')).rateLimits, own);
+});

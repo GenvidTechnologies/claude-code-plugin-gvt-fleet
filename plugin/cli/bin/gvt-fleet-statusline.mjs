@@ -10,6 +10,8 @@
 // the input does not parse.
 //
 // Usage: node gvt-fleet-statusline.mjs [--workspace W] [--state-dir S] --chain <command> [args...]
+//        node gvt-fleet-statusline.mjs --data-dir D --chain <command> [args...]
+// With --data-dir, the snapshot is D/rate-limits.json, and no workspace is read.
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveWorkspace } from '../lib/worktree-path.mjs';
@@ -56,10 +58,13 @@ async function main() {
   const at = argv.indexOf('--chain');
   const own = at >= 0 ? argv.slice(0, at) : argv;
   const chain = at >= 0 ? argv.slice(at + 1) : [];
-  const { stateDir } = resolveWorkspace({
+  // --data-dir (plugin mode, ADR 0028): the snapshot goes to the folder every workspace reads.
+  const dataAt = own.indexOf('--data-dir');
+  const dataDir = dataAt >= 0 && typeof own[dataAt + 1] === 'string' ? path.resolve(own[dataAt + 1]) : null;
+  const stateDir = dataDir ?? resolveWorkspace({
     argv: own,
     scriptPath: path.resolve(fileURLToPath(import.meta.url)),
-  });
+  }).stateDir;
   const input = await readStdin();
   const running = chain.length > 0 ? passthrough(chain, { input }) : null;
   try {

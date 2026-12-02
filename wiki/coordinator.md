@@ -24,6 +24,7 @@ This page and the command pages it links to describe the commands as they behave
 - [Commands: workers](coordinator/workers.md)
 - [Branch-record workflow](#branch-record-workflow)
 - [Consumer workflow](#consumer-workflow)
+- [Running two fleets on one machine](#running-two-fleets-on-one-machine)
 - [The coach skill contract](coordinator/coach-skill-contract.md)
 - [Recovery](#recovery)
 - [Moving from the gvt-loop names](coordinator/moving-from-gvt-loop-names.md)
@@ -98,7 +99,9 @@ Every command that reads the config checks `config/repos.json` and `config/branc
 | `state/gvt-fleet.log.jsonl` | One JSON line per event. On the first write, an existing `state/gvt-loop.log.jsonl` is renamed to this name and one `{"event":"log-renamed","from":"gvt-loop.log.jsonl"}` line is appended. When the rename fails for a reason other than the old file being gone, the old file stays, the lines go to the new file, and a `log-rename-failed` line naming the error code is written to the new file. When the presence of either file cannot be read (an error other than a missing file), the carry-over is skipped without a record and the lines go to the new file. | Yes. |
 | `state/claude.json.bak` | A copy of `~/.claude.json`, taken once before the first trust write of a run. | Yes. |
 | `state/workers/<owner>/<name>/<worktree>.jsonl` | One JSON line per hook event of a worker session. The hook script writes it. Readers look only at the last 64 KB. `worktree remove` and `worktree finish` delete it when the worktree is removed. | Yes. It holds only recorded state. The next event starts a new file. |
-| `state/rate-limits.json` | The latest five-hour and seven-day `rate_limits`, with when and from which session each was seen. The status-line helper writes it. | Yes. The next status-line render writes it again. |
+| `state/rate-limits.json` | The latest five-hour and seven-day `rate_limits`, with when and from which session each was seen. The status-line helper writes it in user-settings mode. In plugin mode it writes the same snapshot to `rate-limits.json` in the plugin data folder instead, which every workspace reads, and `status` reports the newer of the two ([ADR 0028](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md)). | Yes. The next status-line render writes it again. |
+| `<plugin data folder>/rate-limits.json` | The same snapshot, written by the plugin-mode status line for every workspace on the machine. The plugin data folder is `CLAUDE_PLUGIN_DATA` when set, else `~/.claude/plugins/data/gvt-fleet-gvt-plugins/` ([ADR 0028](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md)). | Yes. The next status-line render writes it again. |
+| `<plugin data folder>/workspaces.json` | The workspaces on the machine, each added by its first `check-config` run, which reads the others' configs to warn about a shared repository ([ADR 0029](decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md)). | Yes. Each workspace adds itself again on its next `check-config`; until then no overlap with it is reported. |
 | `state/hook-errors.jsonl` | One line per unexpected error in the hook script. | Yes. |
 | `state/settings.json.bak` | The original `~/.claude/settings.json`, copied by the first `install-hooks` run that writes, when the file existed and held none of our entries (under the old or the new script names). | No. Keep it until you have checked the install. It is the way back (see [Undo install-hooks](#undo-install-hooks)). |
 | `state/settings.json.absent` | One line that records that `~/.claude/settings.json` did not exist before the first `install-hooks` run that writes. It is written instead of `settings.json.bak`. | No. It tells Undo to delete the file instead of restoring a copy. |
@@ -151,6 +154,18 @@ The coach's entry point is the skill `/gvt-fleet:coach`, from the `gvt-fleet` pl
 11. Commit `config/branches.json` if it changed. `wrap` in step 10 is the command that changes it (through the removal).
 
 Use `--json` when a program reads the output.
+
+## Running two fleets on one machine
+
+One machine can run more than one fleet from the same GitHub and Claude accounts, for example one fleet for a private project and one for public repositories. Each fleet is its own workspace, with its own `config/repos.json`, `state/` and base clones, so the issues, branches, worker sessions, cache and log of one fleet do not show in the other (#2).
+
+- **One coach session per fleet.** Start Claude Code at the root of each workspace and run `/gvt-fleet:coach` there. The skill passes that folder as `--workspace` to every command, so a coach session works on its own fleet only. Run the CLI by hand with `--workspace` too.
+- **Keep the workspaces apart on disk.** Never put one workspace inside another's folder. The hook takes the innermost workspace above a session folder, and the CLI with no `--workspace` the outermost ([Finding the workspace](#finding-the-workspace)), so a nested workspace splits them.
+- **The plugin, its hooks and the status line are shared.** The `gvt-fleet` plugin is installed once, at user scope, and serves both fleets: a plugin update moves both at once. The plugin's hooks find the workspace from the session folder ([ADR 0021](decisions/0021-find-the-workspace-and-switch-the-hooks-to-the-plugin.md)), so a worker's records go to its own workspace. Run `install-hooks` once in each workspace. In plugin mode the status line names no workspace, so the second run changes nothing, and a later run in either prints `noop` ([gvt-fleet install-hooks](coordinator/session-state.md#gvt-fleet-install-hooks)).
+- **The Claude usage limits are shared.** They belong to the account. The plugin-mode status line records them in the plugin data folder, and `status --json` in every workspace reports the same `rateLimits` ([ADR 0028](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md)).
+- **The GitHub API budget is shared.** The account has one budget per hour, and every fleet's `sync` and every other `gh` call of the account draw from it. `sync` stops on the remaining points that GitHub reports, so `rateReserve` counts the other fleet's calls too: it is a reserve of the account's budget, not of one fleet's. Set it in each fleet's config with that in mind ([`rateReserve`](configuration.md#top-level-keys)).
+- **Do not list one repository in two workspaces.** Both fleets claim as the same `claimAccount` with the same `in-progress` label. A fresh claim by one fleet reads as a hand claim in the other and blocks it, but a reused claim row, or two claims at the same moment, can let both take one issue, and `branches --unknown` in each fleet lists the other's branches. `check-config` warns about each repository that another workspace on the machine also lists ([gvt-fleet check-config](coordinator/reading.md#gvt-fleet-check-config)). The coach skill runs it first and shows the warnings.
+- **Known limits.** Two fleets whose repositories share a short name can start two worker sessions with one name (`<short>-<N>`), and the coach skill's merge notice finds a session by its name. Each workspace records its own Now pointer (`state/now-pointers.json`), so two fleets whose configs name one GitHub project can disagree on Now. `dispatch` refuses only the fleet's own workspace repository, not the other fleet's. These are read from the code, not measured.
 
 ## Recovery
 

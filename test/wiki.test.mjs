@@ -198,3 +198,63 @@ test('NF-wiki: every page is listed in the root index or in its own folder index
 test('NF-wiki: no Markdown documentation is left in docs/', () => {
   assert.equal(exists('docs'), false);
 });
+
+// Issue references in the imported decision records (wiki/schema.md, "Issue references").
+// A bare #N names this repository's item, so a workspace issue is written "workspace #N".
+// Records 0001 to 0023 came from the workspace and change only in their pointers, so the
+// bare numbers they hold are a fixed set, counted per record.
+const QUALIFIER = /(?:workspace|workspace issue|workspace pull request|the workspace repository's)\s+$/i;
+const LIST_SEPARATOR = /^(?:,\s*|,?\s+(?:and|or|to)\s+)$/;
+const BARE_ALLOWED = {
+  '0019': { 2: 1 },
+  '0023': { 58: 3, 82: 3 },
+};
+
+// The #N of `text` that name no other repository, carry no workspace qualifier and are not
+// a later number of a list that follows one ("workspace #17, #18 and #19"). Fenced code,
+// code spans and the frontmatter are skipped.
+function bareRefs(text) {
+  const prose = proseLines(text)
+    .map((line) => line.replace(/`[^`]*`/g, (c) => ' '.repeat(c.length)))
+    .join('\n');
+  const out = [];
+  let prevEnd = -1;
+  let prevQualified = false;
+  for (const m of prose.matchAll(/(^|[^A-Za-z0-9_/.&-])#(\d+)\b/g)) {
+    const start = m.index + m[1].length;
+    const qualified = QUALIFIER.test(prose.slice(Math.max(0, start - 40), start))
+      || (prevQualified && LIST_SEPARATOR.test(prose.slice(prevEnd, start)));
+    if (!qualified) out.push(Number(m[2]));
+    prevEnd = start + 1 + m[2].length;
+    prevQualified = qualified;
+  }
+  return out;
+}
+
+test('R227: the imported decision records cite workspace issues as "workspace #N"', () => {
+  // Controls of the rules on fixed text.
+  assert.deepEqual(bareRefs('See #5.'), [5], 'control: a bare number is listed');
+  assert.deepEqual(bareRefs('From acme/app#5 and workspace #6.'), [], 'control: another repository and a workspace reference');
+  assert.deepEqual(bareRefs('Workspace issue #6, workspace pull request #7, the workspace repository\'s #8.'), [], 'control: each qualifier, in any case');
+  assert.deepEqual(bareRefs('It closes workspace #17, #18 and #19, or #20.'), [], 'control: a list after a qualifier');
+  assert.deepEqual(bareRefs('After workspace #81 merged, see #5.'), [5], 'control: a later number that is not a list continuation');
+  assert.deepEqual(bareRefs('Search for `#5`.\n```\n#6\n```\n'), [], 'control: code spans and fences are skipped');
+
+  const dir = `${WIKI}/decisions`;
+  const records = fs.readdirSync(path.join(ROOT, dir))
+    .filter((name) => /^(\d{4})-.*\.md$/.test(name) && Number(name.slice(0, 4)) >= 1 && Number(name.slice(0, 4)) <= 23)
+    .sort();
+  assert.equal(records.length, 23, `control: found ${records.length} imported records`);
+  const bad = [];
+  for (const name of records) {
+    const counts = {};
+    for (const n of bareRefs(read(`${dir}/${name}`))) counts[n] = (counts[n] ?? 0) + 1;
+    const allowed = BARE_ALLOWED[name.slice(0, 4)] ?? {};
+    for (const n of new Set([...Object.keys(counts), ...Object.keys(allowed)])) {
+      const got = counts[n] ?? 0;
+      const want = allowed[n] ?? 0;
+      if (got !== want) bad.push(`${dir}/${name}: bare #${n} ${got} times, allowed ${want}`);
+    }
+  }
+  assert.deepEqual(bad, []);
+});

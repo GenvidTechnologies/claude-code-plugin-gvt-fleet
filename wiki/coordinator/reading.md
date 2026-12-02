@@ -19,8 +19,9 @@ Validates `config/repos.json` and the branch record beside it.
 
 - Reports every invalid entry on stderr.
 - Prints the number of repos, how many are enabled, and the size of the branch record.
-- With `--json`, prints the effective settings of each repo (labels, `enabled` and `project`, which is `null` when unset) and the size of the branch record, and a `coach` block (below).
-- Side effects: none. It reads two files. With `--json` it also reads the `origin` remote of the workspace.
+- With `--json`, prints the effective settings of each repo (labels, `enabled` and `project`, which is `null` when unset) and the size of the branch record, a `coach` block (below), and `overlaps`.
+- **Other fleets on the machine** ([ADR 0029](../decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md)). When the config is valid, it records the workspace in `workspaces.json` of the plugin data folder (`CLAUDE_PLUGIN_DATA` when set, else `~/.claude/plugins/data/gvt-fleet-gvt-plugins/`), once: a workspace already listed, in any case of letters or slashes, is not written again. It then reads `config/repos.json` of every other listed workspace and prints, on stderr, one line `warning: <owner/name> is also listed by the workspace <path>` for each repository that both configs list, enabled or not, compared without case. `overlaps` is the same list as `[{repo, workspace}]`, sorted by repository and then workspace, and `[]` when there is none. A listed folder whose config is gone or invalid is skipped and stays listed. A warning does not change the exit code. Two fleets that list one repository share its issues and branches, and the claims do not stop both from taking one issue.
+- Side effects: the registry write above, the first time a workspace runs it. It reads the config and the branch record, the registry, and the config of each other listed workspace. With `--json` it also reads the `origin` remote of the workspace.
 - Exit codes: 0 when valid, 2 when any entry is invalid, 64 when given an argument.
 
 The `coach` block is `{ "contract": 2, "workspaceRepo": "owner/name" }`. A coach skill runs `check-config --json` first, for three reasons: to confirm that the folder is a gvt-fleet workspace, to compare `contract` with the number the skill was written for, and to learn which repository is the workspace's own. `dispatch` refuses an issue in that repository unless `--allow-self` is given.
@@ -44,7 +45,7 @@ Refreshes the issue cache from GitHub for every enabled repo. It needs gvt-dev 4
 - Cached issues of a repo that is no longer enabled in the config (removed, disabled or renamed) are kept, but are no longer managed. `ready` does not list them, and an issue among them that a managed issue names is looked up as an external issue. Stderr reports how many issues changed this way.
 - It prints the number of issues, pages, external lookups, points used and points left, then the unresolved refs and cycles, then the number of unknown branches.
 - Progress and warnings go to stderr, one line per repo.
-- It stops when the rate limit is reached, or when the points left fall below `rateReserve`. It prints the reset time on stderr.
+- It stops when the rate limit is reached, or when the points left fall below `rateReserve`. It prints the reset time on stderr. The points are those of the GitHub account, as GitHub reports them, so another fleet on the same account uses the same budget, and `rateReserve` counts its calls too ([Running two fleets on one machine](../coordinator.md#running-two-fleets-on-one-machine)).
 - Side effects: GitHub reads only (GraphQL, and `gh` calls). It writes `state/cache.db` and one line to the log. It makes no GitHub write.
 - Exit codes: 0, 1 when a repo or a project failed, 2 when an overlay entry is invalid or the config is invalid, 64 for a wrong argument, 75 when it stopped at the rate limit. When more than one applies, 2 wins over 1, and 1 wins over 75.
 

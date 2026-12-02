@@ -19,6 +19,11 @@ and follows [semantic versioning](https://semver.org/).
 - **The coach skill says how to run one coach session per fleet, and shows the overlap warnings.** Its preflight shows each `warning:` line of `check-config` and goes on. The command reference gets a section, "Running two fleets on one machine": one coach session and one workspace per fleet, what the fleets share (the plugin, its hooks, the status line, the Claude usage limits and the GitHub API budget, which `rateReserve` counts for the whole account), and the known limits (#2).
   - **Consumers:** the contract number does not change. No key changes.
 
+### Fixed
+
+- **The `wrap` help names the follow-up issue of this repository.** The help said "(#82)" for the follow-up on the branch checked out in a worker's worktree, a number of the coordinator workspace's tracker; #82 of this repository is another issue. It now says "(#120)". The comments of the CLI code, tests and CI that cited workspace issues as a bare `#N` now read "workspace #N" (#149).
+  - **Consumers:** the contract number does not change. No key changes.
+
 ## [0.9.0] - 2026-11-30
 
 ### Changed

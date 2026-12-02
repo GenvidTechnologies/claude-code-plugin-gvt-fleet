@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { makeTempDir, g } from './helpers/git-sandbox.mjs';
 
-// The scan lists the names it refuses, so it lives outside the scanned paths (#141).
+// The scan lists the names it refuses, so it lives outside the scanned paths (workspace #141).
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPT = path.join(ROOT, '.github', 'scripts', 'private-names.mjs');
 

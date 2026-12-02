@@ -1,4 +1,4 @@
-// Helpers shared by the test/worktrees*.test.mjs files, split from one file for CI time (#76).
+// Helpers shared by the test/worktrees*.test.mjs files, split from one file for CI time (workspace #76).
 import fs from 'node:fs';
 import path from 'node:path';
 import { once } from 'node:events';

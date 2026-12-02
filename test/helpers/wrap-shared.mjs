@@ -1,4 +1,4 @@
-// Helpers shared by the test/wrap*.test.mjs files, split from one file for CI time (#76).
+// Helpers shared by the test/wrap*.test.mjs files, split from one file for CI time (workspace #76).
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -69,7 +69,7 @@ export const runWrap = (s, extra = {}) =>
 
 /**
  * The merged pull request `number` from the issue branch at its tip, found by its head branch and listed in the cache as a
- * closing pull request of the issue. `wrap` counts a pull request at the tip only when it closes the issue (#128).
+ * closing pull request of the issue. `wrap` counts a pull request at the tip only when it closes the issue (workspace #128).
  */
 export function closingAtTip(s, number = 12, over = {}) {
   const pr = prOf(number, s.tip, BRANCH, over);

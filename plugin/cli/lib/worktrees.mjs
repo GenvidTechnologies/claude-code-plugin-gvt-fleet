@@ -471,7 +471,7 @@ async function unlockStale(deps, t, reason) {
  * looked up one by one. `readClosingPrs` (optional, async, returns `{prs}` or `{error}`) is called once under `requireMerged`
  * when `closingPrs` is empty and nothing else proved the work; its pull requests are looked up like the cached ones, and an
  * `{error}` leaves the work unproven. `defaultBranch` is the repository default branch.
- * `readIssueRefs` (optional, async, see readIssueRefs in nothing-to-lose.mjs) turns on the nothing-to-lose proof (#103) under
+ * `readIssueRefs` (optional, async, see readIssueRefs in nothing-to-lose.mjs) turns on the nothing-to-lose proof (workspace #103) under
  * `requireMerged`: when the check found problems, none of them in the folder or a stash, it is asked once, and when the issue
  * is closed, every pull request that refers to it is merged and every branch held has no commits of its own or its tip at the
  * head of a merged pull request, the check passes with `via: 'nothing-to-lose'`. Its `proofs` are then those pull requests,
@@ -647,7 +647,7 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
 
   problems.push(...proof.problems);
 
-  // The nothing-to-lose proof (#103), only when the merge proof refused, the caller asked for it, and nothing is left in
+  // The nothing-to-lose proof (workspace #103), only when the merge proof refused, the caller asked for it, and nothing is left in
   // the folder or a stash. It replaces every other problem when it holds; otherwise its reasons are added.
   let proofs = proof.proofs;
   let provenTip = proof.provenTip;

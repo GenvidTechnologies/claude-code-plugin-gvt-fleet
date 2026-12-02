@@ -65,12 +65,12 @@ const errText = (res) => (res.errors ?? []).map((e) => e.message).join('; ');
 /**
  * True for the error GitHub returns when the project has no field of that name: `field(name:)`
  * fails with "Could not resolve to a Unions::ProjectV2FieldConfiguration with the name …" on the
- * path …projectV2.field, and the rest of the data comes back (seen 2026-11-12, #108).
+ * path …projectV2.field, and the rest of the data comes back (seen 2026-11-12, workspace #108).
  */
 export function isMissingFieldError(e) {
   const p = Array.isArray(e?.path) ? e.path : [];
   // Keyed on the type and the path, not on the message text, which GitHub may reword. An item's
-  // fieldValueByName for a missing field is null with no error (checked live, #108).
+  // fieldValueByName for a missing field is null with no error (checked live, workspace #108).
   return e?.type === 'NOT_FOUND' && p.at(-1) === 'field' && p.at(-2) === 'projectV2';
 }
 
@@ -146,7 +146,7 @@ const ITEMS_OF_ISSUE = `query IssueItems($owner: String!, $name: String!, $numbe
 }`;
 
 // The project side of the lookup. GitHub leaves an item out of the issue's projectItems when the
-// project's owner is not the repository's owner (read live on 2026-11-16, #143), so an issue that
+// project's owner is not the repository's owner (read live on 2026-11-16, workspace #143), so an issue that
 // the issue side does not place in the project is looked for in the project's own items, filtered
 // by repository. The filter returns the repo's items only; the issue is matched here by number.
 const ITEMS_OF_REPO = `query RepoItems($projectId: ID!, $q: String!, $cursor: String) {
@@ -228,7 +228,7 @@ export async function setIssueIteration(gh, { repo, number, projectId, fieldId, 
       : `mutation ClearItemIteration { clearProjectV2ItemFieldValue(input: {projectId: ${lit(projectId)}, itemId: ${lit(id)}, fieldId: ${lit(fieldId)}}) { projectV2Item { id } } }`;
     const w = await gh.graphql(m);
     if (w.errors?.length) return { status: 'failed', itemId: id, added, iterationId: null, reason: errText(w) };
-    // Read back by item id: the issue side does not list an item of another owner's project (#143).
+    // Read back by item id: the issue side does not list an item of another owner's project (workspace #143).
     const back = await readItemIteration(gh, { itemId: id, projectId });
     if (back !== (iterationId ?? null)) {
       return { status: 'failed', itemId: id, added, iterationId: back, reason: `readback: the item holds ${back ?? 'no iteration'}` };

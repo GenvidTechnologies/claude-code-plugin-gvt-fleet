@@ -5,9 +5,9 @@
 //
 // An iteration is {id, title, startDate: 'YYYY-MM-DD', duration: days}. GitHub keeps the ones that
 // ended in `completedIterations`; an update of the field must pass those too, or it deletes them and
-// clears their items (probed 2026-11-12, #108). Overlapping iterations are dropped without an error,
+// clears their items (probed 2026-11-12, workspace #108). Overlapping iterations are dropped without an error,
 // two iterations with the same start date included, and an iteration of zero days is refused
-// (probed 2026-11-22, #202). So every layout here is back to back, each iteration at least one day.
+// (probed 2026-11-22, workspace #202). So every layout here is back to back, each iteration at least one day.
 
 export const ITERATION_FIELD = 'Iteration';
 
@@ -103,7 +103,7 @@ export function assertKeepsEveryId(before, after) {
 /**
  * Every iteration lasts at least one whole day and none overlaps another. GitHub refuses an iteration
  * of zero days and drops an overlapping one with no error, clearing its items (probed 2026-11-22,
- * #202), so the writers call this before every update.
+ * workspace #202), so the writers call this before every update.
  */
 export function assertValidLayout(list) {
   for (const it of list) {

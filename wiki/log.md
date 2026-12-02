@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-01
 
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #240 and #241). Required fields: an issue that changes a choice that a decision record states quotes the record's Decision, and its Compromise when that is the cost revisited, and says that a decision record of this plugin records the new choice. Road block: a follow-up of a closed issue takes that issue's road block when the block's goal text names its surface, also when the follow-up keeps the block open. No `raw/` capture drove this run: the source is the triage of #240 and #241.
 * **Update**: `wiki/coordinator.md`, `wiki/configuration.md`, `wiki/coordinator/reading.md` (#2). A new section, **Running two fleets on one machine**, listed in the Contents: one coach session and one workspace per fleet, what the fleets share, the overlap warning and the known limits. `rateReserve` and `sync` say that the GitHub API budget is the account's, shared by every fleet. No `raw/` capture drove this run: the source is issue #2.
 
 * **Creation**: `wiki/decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md` (#2), listed in `wiki/decisions/index.md` and `wiki/index.md`. No `raw/` capture drove this run: the source is issue #2.

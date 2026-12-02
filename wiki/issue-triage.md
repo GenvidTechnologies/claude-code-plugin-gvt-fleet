@@ -177,6 +177,29 @@ so a worker that the skill dispatched never received the default. Observed in
 the refactoring audit of 2026-11-25: #133 and #136 changed the default prompt,
 and their triage did not say that the skill overrode it (#164).
 
+An issue that changes the coordinator's default prompt says whether a step
+number moves. The prompt cites its own steps ("as in step 4", "do step 6
+first"), and `composePrompt` adds the linked-group sentence as step 8. The
+R224 tests in `test/dispatch.test.mjs`, the `--also` help,
+`wiki/coordinator/workers.md`, `plugin/skills/coach/SKILL.md` and this page
+cite steps by number too. A new rule goes inside an existing step, or the
+issue lists each place that cites a number it moves. Observed in triage on
+#246: the body asked to "add a rule to the work steps", and the triage put the
+rule inside step 2.
+
+Such an issue also checks each form rule that it cites for the prompt against
+its source. The comment above `defaultPrompt` asks for one line with no
+backtick, and gives the reason for the backtick: the command reference quotes
+the prompt in a code block. Under "The prompt", `wiki/coordinator/workers.md`
+also says that the prompt holds no single quote, and gives no reason. That rule
+came from the coach skill: before #164, it passed its own composed prompt in
+single quotes in a Bash command. The CLI passes a prompt to `claude` as one
+argument, and the R224 `--prompt-file` test passes a single quote unchanged. A
+new apostrophe still makes the sentence in `workers.md` false. So the change
+keeps the prompt free of single quotes, or edits that sentence with it.
+Observed in triage on #246: the body cited only the comment, and the triage
+added the single-quote row from `workers.md`.
+
 An issue that has the coach skill send a message to a worker, or a worker to
 another session, says how the message reaches the session. It quotes each
 sentence of `plugin/skills/coach/SKILL.md` that says who sends one today.

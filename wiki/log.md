@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-02
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #246). Required fields: an issue that changes the coordinator's default prompt says whether a step number moves, and lists each place that cites a number it moves. It checks each form rule that it cites for the prompt against its source: the single-quote rule under "The prompt" in `wiki/coordinator/workers.md` came from the coach skill before #164, and the change keeps the prompt free of single quotes or edits that sentence with it. No `raw/` capture drove this run: the source is the triage of #246.
+
 ## 2026-12-01
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #240 and #241). Required fields: an issue that changes a choice that a decision record states quotes the record's Decision, and its Compromise when that is the cost revisited, and says that a decision record of this plugin records the new choice. Road block: a follow-up of a closed issue takes that issue's road block when the block's goal text names its surface, also when the follow-up keeps the block open. No `raw/` capture drove this run: the source is the triage of #240 and #241.

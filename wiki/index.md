@@ -15,6 +15,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 ## Design
 
 * [gvt-fleet: design (draft, 2026-11-03)](design.md) - The design of the multi-repo coordinator and coach: goal, constraints, team model, workspace layout, worktree initialization, issue tracking, robustness and packaging.
+* [gvt-fleet and Gas Town: flow and principles compared](gastown-comparison.md) - A comparison of the gvt-fleet coordinator with Gas Town, the multi-agent orchestrator of Steve Yegge: roles, the life of a unit of work, coordination, state, planning, learning loops, scale and cost, and the Gas Town ideas that gvt-fleet set aside or should not adopt.
 * [Acceptance criteria: gvt-loop coordinator, phase 1](acceptance/gvt-loop-coordinator-phase1.md) - The acceptance criteria pledged for phase 1 of the coordinator, with the command block of each row.
 
 ## Process

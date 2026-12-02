@@ -96,6 +96,13 @@ the code, as the `R223` tests of #165 do. The analyst proposed `Standalone`,
 the road block of its origin #148, and the coach chose G16, the road block of
 #165.
 
+A follow-up of a closed issue takes the road block of that issue when the
+block's goal text names the follow-up's surface. This holds also when the
+closed issue was the last item that the block's "Done when" names, and the
+follow-up then keeps the block open. Done in the triage of #240: the goal of
+G20 names two fleets on one machine (#2), #2 had closed, and the coach chose
+G20 over `Standalone`.
+
 When the issue already has a road block, report it, and propose a change only
 when it is wrong. The `groom-road-blocks` skill of the workspace can set the
 road block before it starts a triage of the issue.
@@ -306,6 +313,14 @@ an observation. Observed in triage on #89: the body said that the refusal
 record gives ("so that the coordinator does not start a worker here by
 accident"). It also told a recorded case as a checkout behind its default
 branch, while the source says the checkout had been left on another branch.
+
+An issue that changes a choice that a decision record states quotes the
+record's sentences: its Decision, and its Compromise when that is the cost the
+issue revisits. It says why the cost that the record accepted no longer holds,
+and that a decision record of this plugin records the new choice. Observed in
+triage on #240: the body asked to prune `workspaces.json`, and did not say that
+record 0029 decided "A stale entry is skipped, not removed" and accepted that a
+moved workspace "costs one failed read per run".
 
 An issue that has a command report how far a checkout is behind its remote
 says how the remote state is read, or states the outcome that a row checks. A

@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-02
 
+* **Creation**: `wiki/gastown-comparison.md`, listed in `wiki/index.md` under Design. It compares gvt-fleet with Gas Town (`gastownhall/gastown` at commit `94cc822`) on roles, the life of a unit of work, coordination, state, planning, learning loops, scale and cost, and records the Gas Town ideas that the maintainer set aside, the ones gvt-fleet should not adopt, and gvt-fleet's purpose: short feedback loops for learning and continuous improvement, for agents and users. No `raw/` capture drove this run: the sources are Gas Town's public repository and the public writing cited in the page's `sources`, and the maintainer's review of the draft.
+
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #246). Required fields: an issue that changes the coordinator's default prompt says whether a step number moves, and lists each place that cites a number it moves. It checks each form rule that it cites for the prompt against its source: the single-quote rule under "The prompt" in `wiki/coordinator/workers.md` came from the coach skill before #164, and the change keeps the prompt free of single quotes or edits that sentence with it. No `raw/` capture drove this run: the source is the triage of #246.
 
 ## 2026-12-01

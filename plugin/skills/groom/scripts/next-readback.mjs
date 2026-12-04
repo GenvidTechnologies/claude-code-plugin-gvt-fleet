@@ -15,7 +15,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGh } from '../../../cli/lib/gh.mjs';
 import { run } from '../../../cli/lib/proc.mjs';
-import { isEntry, need, parseArgs, runCli as defaultRunCli } from '../../../cli/lib/skill-run.mjs';
+import {
+  isEntry,
+  need,
+  parseArgs,
+  runCli as defaultRunCli,
+} from '../../../cli/lib/skill-run.mjs';
 import { failure, guarded, workContext } from './lib/work.mjs';
 
 const ITEMS = `query ReadIterationItems($owner: String!, $number: Int!, $cursor: String) {

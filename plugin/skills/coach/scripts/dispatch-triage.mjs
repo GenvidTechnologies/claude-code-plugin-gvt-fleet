@@ -8,9 +8,20 @@
 // the coach's yes: it lets the task start in the workspace repository.
 // The prompt names the absolute command of the installed CLI for `road-block`.
 // Exit codes: 0 dispatched (or dry run), 1 the dispatch failed or was refused, 64 usage.
-import { CLI_PATH, isEntry, parseArgs, resolveWorkspace, runCli as defaultRunCli } from '../../../cli/lib/skill-run.mjs';
+import {
+  CLI_PATH,
+  isEntry,
+  parseArgs,
+  resolveWorkspace,
+  runCli as defaultRunCli,
+} from '../../../cli/lib/skill-run.mjs';
 import { triagePrompt } from './lib/coach-helpers.mjs';
-import { dispatchTask, dispatchTaskArgs, promptFilePath, writePromptFile } from './lib/task-dispatch.mjs';
+import {
+  dispatchTask,
+  dispatchTaskArgs,
+  promptFilePath,
+  writePromptFile,
+} from './lib/task-dispatch.mjs';
 
 const USAGE = 'usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name>=<n,n,...>';
 const ITEM = /^([^=\s/]+\/[^=\s/]+)=(\d+(?:,\d+)*)$/;

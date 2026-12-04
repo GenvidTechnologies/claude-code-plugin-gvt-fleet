@@ -12,7 +12,13 @@
 // still pending when the wait ended, the pull request is closed, a gh call failed, or the merge failed;
 // 64 usage.
 import { isEntry, parseArgs } from '../../../cli/lib/skill-run.mjs';
-import { defaultClock, defaultGh, prView, squashMerge, waitForVerdict } from './lib/merge-steps.mjs';
+import {
+  defaultClock,
+  defaultGh,
+  prView,
+  squashMerge,
+  waitForVerdict,
+} from './lib/merge-steps.mjs';
 
 const USAGE = 'usage: node merge-when-green.mjs <owner/name> <pr> [--wait <min>] [--apply]';
 

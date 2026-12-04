@@ -18,7 +18,13 @@ import { createGh } from '../../../cli/lib/gh.mjs';
 import { readItems, readSingleSelect } from '../../../cli/lib/project-fields.mjs';
 import { run } from '../../../cli/lib/proc.mjs';
 import { isEntry, parseArgs } from '../../../cli/lib/skill-run.mjs';
-import { failure, guarded, projectSlug, workContext, writeJson } from './lib/work.mjs';
+import {
+  failure,
+  guarded,
+  projectSlug,
+  workContext,
+  writeJson,
+} from './lib/work.mjs';
 
 export const FIELD = 'Road block';
 

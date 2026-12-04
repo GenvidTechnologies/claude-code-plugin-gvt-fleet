@@ -20,7 +20,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isEntry, need, parseArgs } from '../../../cli/lib/skill-run.mjs';
-import { guarded, projectSlug, readDump, readJson, shortRepo, workContext } from './lib/work.mjs';
+import {
+  guarded,
+  projectSlug,
+  readDump,
+  readJson,
+  shortRepo,
+  workContext,
+} from './lib/work.mjs';
 
 const BT = String.fromCharCode(96);
 const CODE = new RegExp(`${BT}([^${BT}\\s]+)${BT}`, 'g');

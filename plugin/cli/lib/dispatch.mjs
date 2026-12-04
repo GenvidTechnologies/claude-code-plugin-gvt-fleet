@@ -61,8 +61,27 @@ export const defaultPrompt = (key) =>
   '4. When a side pull request is ready, start a background command that polls gh pr view <number> --json state about once a minute and ends when the state is MERGED or CLOSED. Then report the pull request in your own last message of the turn, end that message with its number (for example: Ready for review: #12), and wait for the poll to end or for a message from the coach that says it merged. Send no message to another session: the coach reads the end of your last message. ' +
   '5. Never merge a side pull request yourself. The user merges it into your worktree branch, and that merge is the approval. When the poll ends with MERGED, or the coach says that the pull request merged, stop the poll if it still runs, and fast-forward your local worktree branch to origin (git switch <your worktree branch>, then git pull --ff-only) before the next side branch, because that merge changes only the branch on origin. When the poll ends with CLOSED, say so in your last message and wait. ' +
   '6. When the issue is done, run gvt-dev:run-retro and put each of its proposals to the user. When the user approves at least one, open a retro side pull request with them, as in step 4. After it merges, or when the user approves no proposal, stop and wait for the coach before your finish turn, and say in your last message which of the two applies. ' +
-  '7. The finish turn, when the coach asks for it: merge origin/main into your worktree branch (a merge, not a rebase, because the branch is already on origin), re-check each acceptance criterion of the issue and report it, list the follow-ups, check that every side branch is merged into your worktree branch, check that the retro is done (its side pull request is merged, or the user approved no proposal) and report which of the two applies, or do step 6 first when it is not done, and open the final pull request into main. ' +
-  `Its body says Fixes ${key} and lists the side pull requests it holds. Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.`;
+  `7. ${finishTurnBody(`Fixes ${key}`)}`;
+
+/**
+ * The instructions of the finish turn (step 7 of the default prompt, after its number). `fixes` is the closing-keyword
+ * text of the final pull request body, for one issue `Fixes <ref>`. It holds no backtick and no line break.
+ */
+export const finishTurnBody = (fixes) =>
+  'The finish turn, when the coach asks for it: merge origin/main into your worktree branch (a merge, not a rebase, because the branch is already on origin), re-check each acceptance criterion of the issue and report it, list the follow-ups, check that every side branch is merged into your worktree branch, check that the retro is done (its side pull request is merged, or the user approved no proposal) and report which of the two applies, or do step 6 first when it is not done, and open the final pull request into main. ' +
+  `Its body says ${fixes} and lists the side pull requests it holds. Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.`;
+
+/**
+ * The message the coach sends a worker for its finish turn. `refs` lists the issues (`owner/name#N`) that the final pull
+ * request closes. With `retroPr`, the retro is already done and its side pull request has that number.
+ */
+export function finishTurnPrompt(refs, { retroPr } = {}) {
+  if (!Array.isArray(refs) || refs.length === 0) throw new Error('finishTurnPrompt: no issue ref');
+  if (retroPr !== undefined && !/^[1-9]\d*$/.test(String(retroPr))) throw new Error('finishTurnPrompt: retroPr must be a pull request number');
+  const fixes = joinWords(refs.map((r) => `Fixes ${r}`));
+  const retro = retroPr === undefined ? '' : ` The retro is done: its side pull request #${retroPr} is merged. Do not run it again.`;
+  return `Your last side pull request is merged. This is your finish turn.${retro} ${finishTurnBody(fixes)}`;
+}
 
 /** `a`, `a and b`, `a, b and c`. */
 const joinWords = (words) => (words.length <= 1 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);

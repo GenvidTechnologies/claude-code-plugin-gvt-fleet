@@ -19,7 +19,7 @@
 // --from, so its iteration history keeps them.
 // --config is required: pass the main checkout's config/repos.json, because a worktree's committed copy can map a
 // repository to another project. It must already map --repo to --to: the script refuses otherwise (exit 2).
-// The last line lists the open items of --to whose repository maps to another project: GitHub's "auto-add
+// A line printed after both projects are read (and, with --apply, the last line) lists the open items of --to whose repository maps to another project: GitHub's "auto-add
 // sub-issues" workflow adds the sub-issues of a moved issue, and it can lag, so run the dry run again later.
 // Exit codes: 0 moved (or a dry run), 1 an issue with no target, a refusal, a GitHub failure or a value that reads
 // back wrong, 2 the config does not map --repo to --to, 64 usage.

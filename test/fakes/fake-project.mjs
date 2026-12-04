@@ -32,15 +32,32 @@ const arg = (query, name) => {
  *   `issues` are the issues GitHub knows, by key (owner/name#N); an item's issue is added to them.
  *   `crossOrg`: the project's owner is not the repositories' owner, so the issue side lists no item.
  */
-export function fakeProject({ today, field = true, iterations = [], items = [], issues = {}, pageSize = 100, tamper = null, crossOrg = false, extra = {} }) {
+// A single-select field (`field: 'single'`, with `singleName` and `options`; the project then has no Iteration field)
+// follows the replies read live on 2026-12-04 (test/fixtures/graphql/single-select-probe.json): an option update that
+// passes the `id` of an option keeps the items' values; an existing option whose id is left out is removed and its items
+// read null; one description over 450 characters refuses the whole update; a batch of aliased
+// updateProjectV2ItemFieldValue calls answers one {projectV2Item: {id}} per alias; a missing field is a NOT_FOUND error
+// on `repositoryOwner.projectV2.field` next to the rest of the data. `owner: 'user' | 'org'` sets the owner's __typename.
+// Operation names it answers: ReadSingleSelect (vars owner, number, name), ReadItems (owner, number, cursor),
+// CreateSingleSelect (projectId, name, options), UpdateOptions (fieldId, options), WriteValues (aliases i<k>/o<k> or
+// literals), ReadItemValue (id), WriteReadme (projectId, readme), and AddProjectItem for addItem.
+export const OPTION_DESCRIPTION_LIMIT = 450;
+
+export function fakeProject({ today, field = true, iterations = [], items = [], issues = {}, pageSize = 100, tamper = null, crossOrg = false, extra = {}, owner = 'user', singleName = 'Road block', options = [], readme = null }) {
   let n = 0;
+  const single = field === 'single';
   const state = {
     projectId: 'PVT_fake',
-    fieldId: field ? 'PVTIF_fake' : null,
+    fieldId: field === true ? 'PVTIF_fake' : null,
     iterations: iterations.map((it) => ({ ...it })),
-    items: items.map((it) => ({ id: `PVTI_${++n}`, key: it.key, iterationId: it.iterationId ?? null })),
+    items: items.map((it) => ({ id: `PVTI_${++n}`, key: it.key, iterationId: it.iterationId ?? null, optionId: it.optionId ?? null })),
     issues: {},
     updates: [],
+    ownerKind: owner === 'org' ? 'Organization' : 'User',
+    single: single ? { id: 'PVTSSF_fake', name: singleName, options: options.map((o) => ({ id: o.id ?? `opt_${++n}`, name: o.name, color: o.color ?? 'GRAY', description: o.description ?? '' })) } : null,
+    readme,
+    optionUpdates: [],
+    valueWrites: [],
   };
   for (const [key, v] of Object.entries(issues)) state.issues[key] = { id: `I_${key}`, state: 'OPEN', ...v };
   for (const it of state.items) state.issues[it.key] ??= { id: `I_${it.key}`, state: 'OPEN' };
@@ -68,9 +85,90 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     return { repo: m[1], number: Number(m[2]) };
   };
   const ok = (data) => ({ data });
+  const singleNode = () => (state.single ? { __typename: 'ProjectV2SingleSelectField', id: state.single.id, name: state.single.name, options: state.single.options.map((o) => ({ ...o })) } : null);
+  const singleValue = (it) => {
+    const opt = it.optionId && state.single?.options.find((o) => o.id === it.optionId);
+    return opt ? { __typename: 'ProjectV2ItemFieldSingleSelectValue', name: opt.name, optionId: opt.id } : null;
+  };
+  const unprocessable = (message) => ({ data: { updateProjectV2Field: null }, errors: [{ type: 'UNPROCESSABLE', path: ['updateProjectV2Field'], message }] });
+  // Replace the options with `want` (GraphQL input shape), by ids; the same rules for create and update.
+  const applyOptions = (want) => {
+    const next = want.map((o) => ({ id: o.id ?? `opt_${++n}`, name: o.name, color: o.color, description: o.description ?? '' }));
+    const keep = new Set(next.map((o) => o.id));
+    for (const it of state.items) if (it.optionId && !keep.has(it.optionId)) it.optionId = null;
+    return next;
+  };
+  const tooLong = (want) => want.some((o) => (o.description ?? '').length > OPTION_DESCRIPTION_LIMIT);
+  const REFUSAL = `Settings option description is too long (maximum is ${OPTION_DESCRIPTION_LIMIT} characters)`;
+  const varOrLiteral = (text, vars) => {
+    const ref = /^\$(\w+)$/.exec(text.trim());
+    if (ref) return vars[ref[1]];
+    return text.trim().startsWith('"') ? JSON.parse(text.trim()) : text.trim();
+  };
 
   const gh = createFakeGh({
     ...extra,
+    ReadSingleSelect: () => ({
+      data: { repositoryOwner: { __typename: state.ownerKind, projectV2: { id: state.projectId, readme: state.readme, field: singleNode() } } },
+      errors: state.single ? null : [{ type: 'NOT_FOUND', path: ['repositoryOwner', 'projectV2', 'field'], message: `Could not resolve to a Unions::ProjectV2FieldConfiguration with the name ${singleName}` }],
+    }),
+    ReadReadme: () => ok({ repositoryOwner: { __typename: state.ownerKind, projectV2: { id: state.projectId, readme: state.readme } } }),
+    ReadItems: (vars) => {
+      const start = vars.cursor ? Number(vars.cursor) : 0;
+      const page = state.items.slice(start, start + pageSize);
+      const more = start + pageSize < state.items.length;
+      return ok({
+        repositoryOwner: {
+          projectV2: {
+            items: {
+              nodes: page.map((it) => {
+                const { repo, number: num } = parseKey(it.key);
+                const issue = state.issues[it.key];
+                return { id: it.id, content: { __typename: 'Issue', id: issue.id, number: num, state: issue.state, repository: { nameWithOwner: repo } }, fieldValueByName: singleValue(it) };
+              }),
+              pageInfo: { hasNextPage: more, endCursor: more ? String(start + pageSize) : null },
+            },
+          },
+        },
+      });
+    },
+    ReadItemValue: (vars) => {
+      const item = state.items.find((it) => it.id === vars.id);
+      if (!item) return { data: { node: null }, errors: [{ type: 'NOT_FOUND', path: ['node'], message: `Could not resolve to a node with the global id of '${vars.id}'` }] };
+      return ok({ node: { id: item.id, project: { id: state.projectId }, fieldValueByName: singleValue(item) } });
+    },
+    CreateSingleSelect: (vars) => {
+      if (tooLong(vars.options)) return { data: { createProjectV2Field: null }, errors: [{ ...unprocessable(REFUSAL).errors[0], path: ['createProjectV2Field'] }] };
+      state.single = { id: 'PVTSSF_fake', name: vars.name, options: applyOptions(vars.options) };
+      return ok({ createProjectV2Field: { projectV2Field: singleNode() } });
+    },
+    UpdateOptions: (vars) => {
+      state.optionUpdates.push(vars.options);
+      if (tooLong(vars.options)) return unprocessable(REFUSAL);
+      state.single.options = applyOptions(vars.options);
+      tamper?.('UpdateOptions', state);
+      return ok({ updateProjectV2Field: { projectV2Field: { id: state.single.id, options: state.single.options.map((o) => ({ ...o })) } } });
+    },
+    WriteValues: (vars, query) => {
+      const data = {};
+      const re = /(\w+):\s*updateProjectV2ItemFieldValue\(input:\s*\{([^}]*(?:\{[^}]*\}[^}]*)?)\}\)/g;
+      for (const m of query.matchAll(re)) {
+        const body = m[2];
+        const itemId = varOrLiteral(/itemId:\s*([^,}]+)/.exec(body)[1], vars);
+        const optionId = varOrLiteral(/singleSelectOptionId:\s*([^,}\s]+)/.exec(body)[1], vars);
+        const item = state.items.find((it) => it.id === itemId);
+        if (!item) return { data: null, errors: [{ type: 'NOT_FOUND', path: [m[1]], message: `Could not resolve to a node with the global id of '${itemId}'` }] };
+        item.optionId = optionId;
+        state.valueWrites.push({ itemId, optionId });
+        data[m[1]] = { projectV2Item: { id: item.id } };
+      }
+      tamper?.('WriteValues', state);
+      return ok(data);
+    },
+    WriteReadme: (vars) => {
+      state.readme = vars.readme;
+      return ok({ updateProjectV2: { projectV2: { id: state.projectId } } });
+    },
     ProjectField: () => ({ data: { repositoryOwner: { projectV2: { id: state.projectId, field: fieldNode() } } }, errors: missingField() }),
     SyncProject: (vars) => {
       const start = vars.cursor ? Number(vars.cursor) : 0;
@@ -158,7 +256,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
       return ok({ updateProjectV2Field: { projectV2Field: { id: state.fieldId } } });
     },
     AddProjectItem: (vars, query) => {
-      const contentId = arg(query, 'contentId');
+      const contentId = vars.contentId ?? arg(query, 'contentId');
       const key = Object.keys(state.issues).find((k) => state.issues[k].id === contentId);
       // GitHub returns the existing item when the issue is already in the project.
       let item = state.items.find((it) => it.key === key);

@@ -17,6 +17,10 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/next-summary.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/standalone-now.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/next-readback.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/save.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-next.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-promote.mjs" *)
 ---
 
 # Groom
@@ -54,6 +58,10 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/next-summary.mjs` | Writes `summary-<owner>-<N>.md`: per road block the open and ready counts, the Now issues, the open bugs, and each issue's readiness. Needs `ready.json` in the work dir. |
 | `scripts/standalone-now.mjs` | Writes `standalone-<owner>-<N>.md`: the Now issues with the files they name, then each Standalone issue with its links to Now. Needs `ready.json` in the work dir. |
 | `scripts/next-readback.mjs` | Reads the Now and Next items of a project from the project side, after `iteration list` names them, and writes `readback-<owner>-<N>.json`. |
+| `scripts/save.mjs` | Takes `--defs <blockdefs.json>`. Adds the open issues that are not in the project, creates the `Road block` field when it is absent, sets the values of the map that differ (10 per call), and reads each value back. With `--apply` only; without it, a dry run that prints counts. Writes `save-report.json` on `--apply`. |
+| `scripts/readme.mjs` | Takes `--defs <blockdefs.json>` and optional `--date`, `--note <file>`, `--partial`. Writes the "Road blocks" section of the project README. Always saves `readme-<owner>-<N>.before.md` and `.after.md`; with `--apply` it writes the README and saves `.readback.md`, and exits 1 unless the readback is byte-identical. |
+| `scripts/readme-next.mjs` | Takes `--project`, `--section "<heading line>"` and `--paragraph <file>`. Puts the approved Next paragraph into the current iteration's README section. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
+| `scripts/readme-promote.mjs` | Takes `--project`, `--old "<heading>"`, `--closed "<heading>"`, `--end <file>` and `--section <file>`. Closes the old Now section in the README's Iteration history and adds the new Now section, after `iteration promote`. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
 
 `ready.json` is the saved output of `gvt-fleet ready --all`: run `gvt-fleet sync`, then `gvt-fleet ready --all > <work dir>/ready.json`. The two scripts that need it do not create it. Without the `sync`, an issue that closed after the last sync keeps its class in `ready`.
 
@@ -104,6 +112,32 @@ Stop at once, and run no other command, when any of these is true. Give the user
 4. Show the user the blocks (a table per project: block, goal, issue count) with the agents' main housekeeping findings, and ask for changes. Split a block of more than about 40 issues, or say why not. Edit the maps, and run `scripts/merge.mjs` again.
 
 The result of this mode is the merged map, a file in the work dir. It changes nothing in GitHub.
+
+## Save
+
+Save writes the merged map to the project: the `Road block` value of each issue, and the "Road blocks" section of the project README. Both scripts are dry runs unless they get `--apply`.
+
+1. Write `blockdefs.json` in the work dir, from the blocks the user approved. Per project (`<owner>/<N>`), it holds the map file (`blocks-<owner>-<N>.json`) and a list of blocks. Each block has an `id` (the value that the map uses), a `name` (the option shown on the board, starting with the id), a `color` (`GRAY`, `BLUE`, `GREEN`, `YELLOW`, `ORANGE`, `RED`, `PINK` or `PURPLE`; `GRAY` when left out), a `goal` and a `done`. Include a `standalone` block. An option's description is `<goal> Done when: <done>`, and GitHub refuses a description of more than 450 characters, so keep each pair short.
+
+   ```
+   { "<owner>/<N>": { "map": "blocks-<owner>-<N>.json", "blocks": [
+     { "id": "B1", "name": "B1 Short name", "color": "BLUE", "goal": "...", "done": "..." } ] } }
+   ```
+
+2. Run `scripts/save.mjs --defs blockdefs.json` as a dry run. It reads the project and prints, per project: the issues in the map, how many are not in the project, how many values differ, and whether the `Road block` field exists. It writes nothing to GitHub. Show these counts to the user.
+3. When the field exists, it must already have an option for every block `name`. If one is missing, the script prints the missing names, writes nothing for that project and exits 1. Add the options by hand, keeping every existing option id, and run the dry run again.
+4. Ask once for the write, and name the counts. After the user's yes, run `scripts/save.mjs --defs blockdefs.json --apply`. It does these steps for each project:
+   - adds each open issue that is not in the project;
+   - creates the `Road block` field when it is absent. It makes one attempt and does not retry it;
+   - sets each value that differs, in batches of at most 10, and skips the values that already match;
+   - reads every value back by item id.
+5. The evidence is exit 0 and `readback: 0 wrong` for each project. The script writes `save-report.json` in the work dir: per project the issue count, the number added, the number written and the wrong values. A run that stops on an error is finished by running it again, because it writes only what differs. Do not take a count from memory.
+6. Run `scripts/readme.mjs --defs blockdefs.json` as a dry run. It writes the old and new README to `readme-<owner>-<N>.before.md` and `readme-<owner>-<N>.after.md` in the work dir and prints the two lengths. It replaces an existing "Road blocks" section up to the next `## ` heading, keeps the dated notes under its table, and puts a new section before "Iteration history" (or at the end). Read the `after` file, or diff it with the `before` file, and show the user the change.
+7. Ask once for the README write. After the yes, run the same command with `--apply`. It writes the README, reads it back, saves the readback as `readme-<owner>-<N>.readback.md`, and prints `readback byte-identical` or `readback DIFFERS`. It exits 1 on a difference. Report the result.
+
+`readme.mjs` takes three more flags, for a regroup after the first save: `--date YYYY-MM-DD` sets the date of the counts (default: today, UTC), `--note <file>` adds the paragraph in that file, a dated note, after the kept notes, and `--partial` keeps the old "Set on <date>" line, for a change to some issues only. A `--defs` or `--note` name is a file in the work dir.
+
+A refusal, such as a `--dir` outside `state/`, prints `REFUSED:` on stderr and exits 1 before any read. A missing `--defs` exits 64.
 
 ## Housekeeping, batch 1
 

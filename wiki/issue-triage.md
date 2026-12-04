@@ -485,6 +485,28 @@ Observed in triage on #217: the body collected the codes from every
 in `ready.mjs` would also match. It collected the first cell of each row,
 which reads the header `Code` as a code and drops a row without backticks.
 
+An issue that moves a project skill of the coordinator workspace into this
+plugin reads the skill's scripts and text against the rules of
+`plugin/skills/coach/SKILL.md`. It quotes each rule that a script or a step
+breaks, and says for each one whether the rule changes or the script does. A
+workspace skill follows the workspace's own rules, which can allow what the
+coach skill forbids. Observed in triage on #253: the body named the overlaps
+with the coach skill and none of the conflicts. `wrap-merged.mjs` and
+`merge-when-green.mjs` merge pull requests (rule 15), the wrap helper sends
+the finish turn (rule 19 and "The finish turn"), `clean-branches.mjs` deletes
+branches (rule 17), and `dispatch-triage.mjs` starts triage tasks while
+decision record 0024 keeps the triage pass in the coach session.
+
+Such an issue measures the workspace skill again at triage, and the body
+gives the date of each measure. The workspace keeps changing the skill until
+the move ships, so a count or a fact from an earlier comment can be stale.
+Observed in triage on #48: a comment of 2026-11-25 said that the leak guard's
+patterns "match 10 times in 2 files" of the skill, and that `set-next.mjs` and
+`next-readback.mjs` run the workspace's own CLI. At the triage, both scripts
+ran the installed plugin's CLI, and the workspace's private-name pattern,
+which is broader than the leak guard's, matched 16 lines in 4 files. The body
+names the pattern with each count, because two patterns give two counts.
+
 ## Splitting
 
 Split when one issue bundles unrelated concerns, or when a single piece of work

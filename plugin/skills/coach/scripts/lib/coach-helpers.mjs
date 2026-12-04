@@ -52,6 +52,52 @@ export function finishTurnBlocker({ key, workers, prs, defaultBranch = 'main' })
 }
 
 /**
+ * The state of a pull request's checks, from the rows of `gh pr checks <n> --json name,bucket`. A
+ * bucket is pass, fail, pending, skipping or cancel. Returns one of:
+ *   'none'     no row (a check can start late, so wait)
+ *   'fail'     at least one check failed or was cancelled
+ *   'pending'  at least one check still runs, and none failed
+ *   'skipped'  every check was skipped
+ *   'pass'     every check passed, or passed or was skipped
+ * A merge is allowed only on 'pass' or 'skipped' (rule 15 of the coach skill).
+ */
+export function checksVerdict(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return 'none';
+  const buckets = rows.map((r) => r?.bucket);
+  if (buckets.some((b) => b === 'fail' || b === 'cancel')) return 'fail';
+  if (buckets.some((b) => b !== 'pass' && b !== 'skipping')) return 'pending';
+  if (buckets.every((b) => b === 'skipping')) return 'skipped';
+  return 'pass';
+}
+
+// Is the stderr of a failed gh call a transient GitHub failure that a retry can pass? These are
+// GitHub's GraphQL "something went wrong" error, HTTP 502 or 504, and a bad gateway or gateway timeout.
+const TRANSIENT_GH_TEXT = /something went wrong while executing your query|HTTP 50[24]\b|Bad Gateway|Gateway Time-?out/i;
+export function isTransientGhError(text) {
+  return TRANSIENT_GH_TEXT.test(String(text ?? ''));
+}
+
+/**
+ * Should `gvt-fleet wrap` run once more? `j` is the parsed result of `gvt-fleet wrap`. Returns the
+ * reason as a string, or null for no rerun:
+ *   'half-removed'   status is half-removed and no holder is listed (a plain rerun usually passes)
+ *   'claim-failure'  status is failed only at the claim step, with a truncated JSON read
+ *                    ("unexpected end of JSON input"), after the worktree was removed or gone, the
+ *                    branch deleted or gone, and the proof neither refused nor not run
+ */
+export function wrapRerun(j) {
+  if (!j || typeof j !== 'object') return null;
+  if (j.status === 'half-removed' && (!Array.isArray(j.holders) || j.holders.length === 0)) return 'half-removed';
+  if (j.status !== 'failed' || !j.steps || j.steps.claim !== 'failed') return null;
+  if (!/unexpected end of JSON input/i.test(String(j.reason ?? ''))) return null;
+  const { proof, worktree, branch } = j.steps;
+  if (['removed', 'gone'].includes(worktree) && ['deleted', 'gone'].includes(branch) && !['refused', 'not-run'].includes(proof)) {
+    return 'claim-failure';
+  }
+  return null;
+}
+
+/**
  * The last n assistant messages of a session transcript (its .jsonl text), oldest first. Each is
  * { timestamp, kind, text }: kind "text" for an assistant text block, "ask" for an AskUserQuestion
  * call, whose text is the JSON of its input. A line that is not JSON is skipped: a transcript that is

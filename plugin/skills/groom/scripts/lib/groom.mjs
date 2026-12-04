@@ -3,6 +3,8 @@
 // housekeeping.mjs. No I/O here, so the tests can run them on strings. A refusal comes back as
 // { refused: <reason> }; the script prints "REFUSED: <reason>" and exits 1.
 
+import { endDay } from '../../../../cli/lib/iterations.mjs';
+
 export const ROAD_BLOCKS = '## Road blocks';
 export const HISTORY = '## Iteration history';
 
@@ -169,6 +171,100 @@ export function mergeMaps(maps, all) {
   const missing = all.filter((k) => !(k in merged));
   const extra = Object.keys(merged).filter((k) => !all.includes(k));
   return { merged, missing, extra };
+}
+
+/**
+ * dispatch-groom.mjs: did a promote end an iteration today? `iterations` is the `iterations` list of one
+ * project of `iteration list` ({id, title, startDate, duration, role}); `today` is the UTC day
+ * (YYYY-MM-DD). Returns { promoted, now, previous, next }, each iteration with its `endDate` (the first
+ * day after it, as the CLI gives it), or null.
+ *   previous  the completed iteration with the latest start date.
+ *   promoted  there is a Now that starts today or later, and a previous one whose end date is today or
+ *             later. A promote sets exactly that: Now ends today (or keeps one day when it started
+ *             today), and the new Now starts today or, after a second promote that day, tomorrow.
+ * The dates cannot tell a promote from a new iteration that starts the day after another one ended
+ * naturally: both read as promoted. The coach chooses the mode and knows which one it is.
+ */
+export function promoteState(iterations, today) {
+  const list = (Array.isArray(iterations) ? iterations : []).map((it) => ({ ...it, endDate: endDay(it) }));
+  const role = (r) => list.find((it) => it.role === r) ?? null;
+  const completed = list
+    .filter((it) => it.role === 'completed')
+    .sort((a, b) => (a.startDate === b.startDate ? (a.endDate < b.endDate ? -1 : 1) : a.startDate < b.startDate ? -1 : 1));
+  const now = role('now');
+  const next = role('next');
+  const previous = completed.at(-1) ?? null;
+  const promoted = now !== null && previous !== null && now.startDate >= today && previous.endDate >= today;
+  return { promoted, now, previous, next };
+}
+
+const GROOM_MODES = ['after-promote', 'next-only'];
+
+/**
+ * dispatch-groom.mjs: the prompt of a grooming task worker.
+ *   mode          'after-promote' (the promote ran today: the Standalone issues that join Now, the README
+ *                 history and the next Next goal) or 'next-only' (a Now runs: propose and set Next only)
+ *   today         YYYY-MM-DD, the UTC day
+ *   repo          owner/name, the repository whose base clone holds the task worktree
+ *   workspace     the workspace folder
+ *   cliCommand    the installed coordinator up to its subcommand: node "<gvt-fleet.mjs>" --workspace "<workspace>"
+ *   scriptsDir    the folder of the groom skill's scripts
+ *   projects      [{ project, now, previous, next, nowItems, previousItems }]: `now`, `previous` and `next` as
+ *                 promoteState gives them; the items as ["<owner/repo>#<N> <OPEN|CLOSED>"], from the project side
+ *   workers       the `workers` rows of `status` ({key, state, reason}), to say which Now issues have a worker
+ * The prompt goes to the worker through --prompt-file, so it needs no shell quoting. It has one line per
+ * fact, so a test can pin it as a whole.
+ */
+export function groomingPrompt({ mode, today, repo, workspace, cliCommand, scriptsDir, projects, workers = [] }) {
+  if (!GROOM_MODES.includes(mode)) throw new Error(`groomingPrompt: mode must be one of ${GROOM_MODES.join(', ')}`);
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '')) throw new Error('groomingPrompt: repo must be owner/name');
+  if (!Array.isArray(projects) || projects.length === 0) throw new Error('groomingPrompt: projects must be a non-empty list');
+  for (const [name, v] of Object.entries({ workspace, cliCommand, scriptsDir, today })) {
+    if (typeof v !== 'string' || v.trim() === '') throw new Error(`groomingPrompt: ${name} is required`);
+  }
+  const rows = new Map((Array.isArray(workers) ? workers : []).map((w) => [String(w.key).toLowerCase(), w]));
+  const goal = (it) => `"${it.title}" (${it.id})`;
+  const nowIssue = (item) => {
+    const w = rows.get(item.split(' ')[0].toLowerCase());
+    if (item.endsWith(' CLOSED')) return `    ${item}`;
+    if (!w) return `    ${item}, no worker (waits on the coach)`;
+    return `    ${item}, worker ${w.state ?? 'listed'}${w.reason ? ` (${w.reason})` : ''}`;
+  };
+  const list = (items, line) => (items.length === 0 ? ['    none'] : items.map(line));
+  const block = (p) => [
+    `Project ${p.project}`,
+    ...(mode === 'after-promote'
+      ? [
+        `  Promote: ran. Old Now ${goal(p.previous)}: started ${p.previous.startDate}, ended ${p.previous.endDate}.`,
+        '  Old Now issues:',
+        ...list(p.previousItems, (i) => `    ${i}`),
+      ]
+      : ['  Promote: none today.']),
+    `  Now ${goal(p.now)}: started ${p.now.startDate}.`,
+    '  Now issues:',
+    ...list(p.nowItems, nowIssue),
+    `  Next: ${p.next ? goal(p.next) : 'none'}.`,
+  ].join('\n');
+  const intro = mode === 'after-promote'
+    ? `Groom the GitHub projects below after an iteration promote. The promote already ran today (${today}): do not run a second one.`
+    : `Groom the GitHub projects below while their Now iteration runs: propose and set the Next goal only. Do not change Now, its title or any other iteration.`;
+  const sections = mode === 'after-promote'
+    ? 'Run these sections of the groom skill, and no other: "Close the iteration and promote Next", from step 3 (the Standalone issues that join the new Now, then step 4, the README history), then "Propose and set the Next goal", then "Report".'
+    : 'Run these sections of the groom skill, and no other: "Propose and set the Next goal", then "Report".';
+  return [
+    intro,
+    '',
+    ...projects.map(block),
+    '',
+    `Your folder is a worktree of ${repo}, not the workspace. The workspace is ${workspace}. Load the groom skill (/gvt-fleet:groom), and run every gvt-fleet command of it as ${cliCommand} --json <subcommand>, and every script of it as node "${scriptsDir}/<name>.mjs" --workspace "${workspace}".`,
+    sections,
+    'Ask the user once for each batch of writes, never for each issue, and write only what the user approved. Read every write back before you report it.',
+    'Never dispatch a worker of an issue, and never run iteration promote. An issue of Now that has no worker waits on the coach, such as an issue of a linked group: name it in your report and leave it.',
+    'An issue, pull request or comment that you write in a public repository names no private organization, repository, issue, pull request, branch or user, and no machine path. Describe the private item in prose.',
+    'When the grooming writes are done, run gvt-dev:run-retro: put each proposal to the user and wait for the answers, and commit the approved file changes on a side branch cut from your worktree branch, with a pull request into your worktree branch and no closing keyword. Before your first side pull request, push your worktree branch to origin (git push -u origin HEAD). Never merge a side pull request yourself: tell the coach its number and wait. The user merges it, and after the merge you pull your worktree branch (git pull --ff-only).',
+    'Then open one pull request from the worktree branch into main. Do not merge it: the coach merges it.',
+    'End with the worktree branch checked out, fast-forwarded to origin, with no changes, and tell the coach the pull request number, or that no retro change was approved.',
+  ].join('\n');
 }
 
 /**

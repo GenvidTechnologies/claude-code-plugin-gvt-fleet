@@ -1,8 +1,9 @@
-// The shared steps of dispatch-triage.mjs and dispatch-release.mjs: write the prompt file under
+// The shared steps of the task scripts (the coach skill's dispatch-triage.mjs and dispatch-release.mjs, and the
+// groom skill's dispatch-groom.mjs): write the prompt file under
 // <workspace>/state/prompts/, then start the task worker with it.
 import fs from 'node:fs';
 import path from 'node:path';
-import { workDirRefusal } from '../../../../cli/lib/skill-run.mjs';
+import { workDirRefusal } from './skill-run.mjs';
 
 /** <workspace>/state/prompts/<owner>-<name>@<slug>.txt */
 export function promptFilePath(workspace, repo, slug) {

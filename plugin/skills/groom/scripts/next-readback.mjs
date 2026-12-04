@@ -21,41 +21,8 @@ import {
   parseArgs,
   runCli as defaultRunCli,
 } from '../../../cli/lib/skill-run.mjs';
+import { readRows } from './lib/iteration-items.mjs';
 import { failure, guarded, workContext } from './lib/work.mjs';
-
-const ITEMS = `query ReadIterationItems($owner: String!, $number: Int!, $cursor: String) {
-  repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $number) {
-    items(first: 100, after: $cursor) {
-      pageInfo { hasNextPage endCursor }
-      nodes {
-        content { __typename ... on Issue { number state repository { nameWithOwner } } }
-        fieldValueByName(name: "Iteration") { ... on ProjectV2ItemFieldIterationValue { iterationId } }
-      }
-    }
-  } } }
-}`;
-
-async function readRows(gh, owner, number) {
-  const rows = [];
-  let cursor = null;
-  for (;;) {
-    const res = await gh.graphql(ITEMS, { owner, number, cursor });
-    const items = res.data?.repositoryOwner?.projectV2?.items;
-    if (!items || (res.errors ?? []).length > 0) {
-      throw failure(`cannot read the items of project ${owner}/${number}: ${(res.errors ?? []).map((e) => e.message).join('; ') || 'not found'}`);
-    }
-    for (const it of items.nodes) {
-      if (!it.content?.repository) continue;
-      rows.push({
-        key: `${it.content.repository.nameWithOwner}#${it.content.number}`,
-        state: it.content.state,
-        it: it.fieldValueByName?.iterationId ?? null,
-      });
-    }
-    if (!items.pageInfo.hasNextPage) return rows;
-    cursor = items.pageInfo.endCursor;
-  }
-}
 
 /** deps (all optional): { gh, runCli, workspace, cwd, now, out, err }. Returns the exit code. */
 export async function main(argv, deps = {}) {

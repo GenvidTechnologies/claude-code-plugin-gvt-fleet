@@ -21,7 +21,7 @@ import {
   dispatchTaskArgs,
   promptFilePath,
   writePromptFile,
-} from './lib/task-dispatch.mjs';
+} from '../../../cli/lib/task-dispatch.mjs';
 
 const USAGE = 'usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name>=<n,n,...>';
 const ITEM = /^([^=\s/]+\/[^=\s/]+)=(\d+(?:,\d+)*)$/;

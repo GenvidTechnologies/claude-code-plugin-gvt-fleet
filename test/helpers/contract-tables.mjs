@@ -38,6 +38,21 @@ export const PAGE_HEADER = '| Command | Keys the skill reads | Listed, not read 
 /** The keys of the skill's table ("The contract" in SKILL.md), by command. */
 export const skillKeys = (text) => keyMap(tableRows(text.slice(text.indexOf('## The contract')), SKILL_HEADER));
 
+/** Whether a SKILL.md holds a contract table: a line that equals SKILL_HEADER. */
+export const hasSkillTable = (text) => text.split(/\r?\n/).some((l) => l.trim() === SKILL_HEADER);
+
+/** The union of key maps: for each command, the sorted keys that any map lists. */
+export function unionKeys(maps) {
+  const out = new Map();
+  for (const map of maps) {
+    for (const [command, keys] of map) out.set(command, [...new Set([...(out.get(command) ?? []), ...keys])].sort());
+  }
+  return out;
+}
+
+/** The union of the contract tables of the given SKILL.md texts. A text with no contract table is skipped. */
+export const skillKeysUnion = (texts) => unionKeys(texts.filter(hasSkillTable).map(skillKeys));
+
 /** The keys of the second column of the contract page's table, by command. The third column is not read. */
 export const pageKeys = (text) => keyMap(tableRows(text, PAGE_HEADER));
 

@@ -7,6 +7,11 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **The CLI sends every GraphQL request on stdin, and retries a query after a transient failure.** `gh api graphql` now gets the query and its variables as one JSON body on stdin (`--input -`), not as command-line arguments, so a large variable such as a project README no longer fails with `ENAMETOOLONG`, and variables keep their JSON types. A query that fails with HTTP 502 or 504, or that gets an empty reply, is tried again up to three times, after 5, 15 and 30 seconds. A mutation is retried only when its caller asks for it. A rate limit and a GraphQL error are not retried (#48).
+  - **Consumers:** the contract number does not change. No key changes.
+
 ## [0.10.0] - 2026-12-03
 
 ### Changed

@@ -1,5 +1,7 @@
 // GitHub access over `gh api`. Takes the process runner as a dependency.
 
+import { realClock } from './clock.mjs';
+
 function parseRate(stderr, headers) {
   const info = {};
   const text = `${headers ?? ''}\n${stderr ?? ''}`;
@@ -13,20 +15,33 @@ function parseRate(stderr, headers) {
 }
 
 export class GhError extends Error {
-  constructor(message, { code, stderr, rate } = {}) {
+  constructor(message, { code, stderr, rate, transient } = {}) {
     super(message);
     this.name = 'GhError';
     this.code = code;
     this.stderr = stderr;
     this.rate = rate ?? {};
+    this.transient = transient === true;
   }
 }
 
+// A gateway failure that a repeat of the same call can clear: HTTP 502 or 504, or an empty reply.
+// A rate limit and a GraphQL `errors` body are not transient.
+const TRANSIENT_TEXT = /HTTP 50[24]\b|Bad Gateway|Gateway Time-?out/i;
+
+export function isTransient(e) {
+  if (!(e instanceof GhError)) return false;
+  if (e.transient) return true;
+  if (e.rate?.limited || e.rate?.secondary) return false;
+  return e.code !== undefined && e.code !== 0 && TRANSIENT_TEXT.test(`${e.stderr ?? ''}\n${e.message}`);
+}
+
 /**
- * @param {{run: Function, onResult?: Function}} deps
+ * @param {{run: Function, onResult?: Function, sleep?: Function, waitsMs?: number[]}} deps
  * onResult(info) is a hook point called after every call with {kind, rate}.
+ * sleep and waitsMs: the waits between the attempts of a retried GraphQL call.
  */
-export function createGh({ run, onResult } = {}) {
+export function createGh({ run, onResult, sleep = realClock.sleep, waitsMs = [5000, 15000, 30000] } = {}) {
   async function call(argv, input, kind) {
     const res = await run(['gh', ...argv], { input });
     const rate = parseRate(res.stderr, '');
@@ -63,14 +78,23 @@ export function createGh({ run, onResult } = {}) {
   }
 
   return {
-    /** Run a GraphQL query. Returns {data, errors, rate}. */
-    async graphql(query, vars = {}) {
-      const argv = ['api', 'graphql', '-f', `query=${query}`];
-      for (const [k, v] of Object.entries(vars)) {
-        argv.push(typeof v === 'string' ? '-f' : '-F', `${k}=${v}`);
+    /**
+     * Run a GraphQL call. The body goes on stdin as JSON, so variables keep their types and a large body
+     * does not meet the argv limit. Returns {data, errors, rate}. A transient failure is retried after each
+     * wait of waitsMs: for a query by default, for a mutation only with {retry: true}.
+     */
+    async graphql(query, vars = {}, { retry = !/^\s*mutation\b/.test(query) } = {}) {
+      const input = JSON.stringify({ query, variables: vars });
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const { data, rate } = await call(['api', 'graphql', '--input', '-'], input, 'graphql');
+          if (data === null) throw new GhError('gh api graphql: empty reply', { transient: true });
+          return { data: data.data ?? null, errors: data.errors ?? null, rate };
+        } catch (e) {
+          if (!retry || attempt >= waitsMs.length || !isTransient(e)) throw e;
+          await sleep(waitsMs[attempt]);
+        }
       }
-      const { data, rate } = await call(argv, undefined, 'graphql');
-      return { data: data?.data ?? null, errors: data?.errors ?? null, rate };
     },
     /** Run a REST call. Returns {data, rate}. */
     async rest(method, path, body) {

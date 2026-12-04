@@ -106,7 +106,7 @@ export async function syncCommand(ctx, args) {
   const extract = await loadExtract();
   const cache = await openCacheDb(path.join(ctx.stateDir, 'cache.db'));
   try {
-    const gh = createGh({ run: ctx.run ?? run });
+    const gh = createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     const summary = await runSync({ gh, clock: ctx.clock ?? realClock, config }, { cache, full: args.includes('--full'), extract, branchRecord: record });
     for (const r of summary.repos) ctx.err(`${r.repo}: ${r.mode}${r.reason ? ` (${r.reason})` : ''}, ${r.pages} pages, ${r.issues} issues`);
     for (const e of summary.errors) ctx.err(`${e.repo}: sync failed: ${e.message}`);
@@ -502,7 +502,7 @@ async function withClaims(ctx, fn) {
   }
   try {
     const [{ run }, { createGh }, { realClock }] = await Promise.all([import('./proc.mjs'), import('./gh.mjs'), import('./clock.mjs')]);
-    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run });
+    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     return await fn({ ...loaded, cache, claims, gh, clock: ctx.clock ?? realClock, run: ctx.run ?? run });
   } catch (e) {
     if (e instanceof ClaimError) {
@@ -570,7 +570,7 @@ async function withCacheAndGh(ctx, fn) {
   const cache = await openCacheDb(path.join(ctx.stateDir, 'cache.db'));
   try {
     const [{ run }, { createGh }] = await Promise.all([import('./proc.mjs'), import('./gh.mjs')]);
-    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run });
+    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     return await fn({ ...loaded, cache, gh });
   } catch (e) {
     if (e instanceof ClaimError) {

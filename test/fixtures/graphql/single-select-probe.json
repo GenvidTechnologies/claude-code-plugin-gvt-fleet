@@ -1,0 +1,710 @@
+{
+  "about": "Replies of the GitHub GraphQL API for single-select project fields, read live on 2026-12-04 on a throwaway project owned by a user, through `gh api graphql --input -` (gh 2.105.0), then deleted. Ids and the login are renamed. `rc` is the exit code of gh.",
+  "steps": [
+    {
+      "seq": 1,
+      "step": "create-project",
+      "variables": {
+        "ownerId": "U_owner",
+        "title": "probe-single-select (throwaway, delete me)"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "createProjectV2": {
+            "projectV2": {
+              "id": "PVT_project1",
+              "number": 4
+            }
+          }
+        },
+        "extensions": {
+          "warnings": [
+            {
+              "type": "DEPRECATION",
+              "message": "The id U_owner is deprecated. Update your cache to use the next_global_id from the data payload.",
+              "data": {
+                "legacy_global_id": "U_owner",
+                "next_global_id": "U_owner1"
+              },
+              "link": "https://docs.github.com"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "seq": 2,
+      "step": "read-missing-field",
+      "variables": {
+        "owner": "someone",
+        "number": 4,
+        "name": "Road block"
+      },
+      "rc": 1,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "__typename": "User",
+            "projectV2": {
+              "id": "PVT_project1",
+              "readme": null,
+              "field": null
+            }
+          }
+        },
+        "errors": [
+          {
+            "type": "NOT_FOUND",
+            "path": [
+              "repositoryOwner",
+              "projectV2",
+              "field"
+            ],
+            "locations": [
+              {
+                "line": 4,
+                "column": 5
+              }
+            ],
+            "message": "Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Road block"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 3,
+      "step": "create-field",
+      "variables": {
+        "projectId": "PVT_project1",
+        "name": "Road block",
+        "options": [
+          {
+            "name": "A1 First block",
+            "color": "BLUE",
+            "description": "Goal one. Done when: one."
+          },
+          {
+            "name": "A2 Second block",
+            "color": "GREEN",
+            "description": "Goal two. Done when: two."
+          },
+          {
+            "name": "Standalone",
+            "color": "GRAY",
+            "description": "No larger goal."
+          }
+        ]
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "createProjectV2Field": {
+            "projectV2Field": {
+              "__typename": "ProjectV2SingleSelectField",
+              "id": "PVTSSF_field1",
+              "name": "Road block",
+              "options": [
+                {
+                  "id": "opt1",
+                  "name": "A1 First block",
+                  "color": "BLUE",
+                  "description": "Goal one. Done when: one."
+                },
+                {
+                  "id": "opt2",
+                  "name": "A2 Second block",
+                  "color": "GREEN",
+                  "description": "Goal two. Done when: two."
+                },
+                {
+                  "id": "opt3",
+                  "name": "Standalone",
+                  "color": "GRAY",
+                  "description": "No larger goal."
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 4,
+      "step": "add-draft",
+      "variables": {
+        "projectId": "PVT_project1",
+        "title": "draft one"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "addProjectV2DraftIssue": {
+            "projectItem": {
+              "id": "PVTI_item1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 5,
+      "step": "add-draft",
+      "variables": {
+        "projectId": "PVT_project1",
+        "title": "draft two"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "addProjectV2DraftIssue": {
+            "projectItem": {
+              "id": "PVTI_item2"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 6,
+      "step": "add-draft",
+      "variables": {
+        "projectId": "PVT_project1",
+        "title": "draft three"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "addProjectV2DraftIssue": {
+            "projectItem": {
+              "id": "PVTI_item3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 7,
+      "step": "batch-write",
+      "variables": {
+        "projectId": "PVT_project1",
+        "fieldId": "PVTSSF_field1",
+        "i0": "PVTI_item1",
+        "o0": "opt1",
+        "i1": "PVTI_item2",
+        "o1": "opt2",
+        "i2": "PVTI_item3",
+        "o2": "opt3"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "w0": {
+            "projectV2Item": {
+              "id": "PVTI_item1"
+            }
+          },
+          "w1": {
+            "projectV2Item": {
+              "id": "PVTI_item2"
+            }
+          },
+          "w2": {
+            "projectV2Item": {
+              "id": "PVTI_item3"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 8,
+      "step": "read-items-after-write",
+      "variables": {
+        "owner": "someone",
+        "number": 4
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "projectV2": {
+              "items": {
+                "nodes": [
+                  {
+                    "id": "PVTI_item1",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft one"
+                    },
+                    "fieldValueByName": {
+                      "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                      "name": "A1 First block",
+                      "optionId": "opt1"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 9,
+      "step": "update-options-keep-ids",
+      "variables": {
+        "fieldId": "PVTSSF_field1",
+        "options": [
+          {
+            "id": "opt1",
+            "name": "A1 First block",
+            "color": "BLUE",
+            "description": "Goal one, edited. Done when: one."
+          },
+          {
+            "id": "opt2",
+            "name": "A2 Second block",
+            "color": "GREEN",
+            "description": "Goal two. Done when: two."
+          },
+          {
+            "id": "opt3",
+            "name": "Standalone",
+            "color": "GRAY",
+            "description": "No larger goal."
+          },
+          {
+            "name": "A3 Third block",
+            "color": "RED",
+            "description": "Goal three. Done when: three."
+          }
+        ]
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "updateProjectV2Field": {
+            "projectV2Field": {
+              "id": "PVTSSF_field1",
+              "options": [
+                {
+                  "id": "opt1",
+                  "name": "A1 First block",
+                  "color": "BLUE",
+                  "description": "Goal one, edited. Done when: one."
+                },
+                {
+                  "id": "opt2",
+                  "name": "A2 Second block",
+                  "color": "GREEN",
+                  "description": "Goal two. Done when: two."
+                },
+                {
+                  "id": "opt3",
+                  "name": "Standalone",
+                  "color": "GRAY",
+                  "description": "No larger goal."
+                },
+                {
+                  "id": "opt4",
+                  "name": "A3 Third block",
+                  "color": "RED",
+                  "description": "Goal three. Done when: three."
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 10,
+      "step": "read-items-after-keep",
+      "variables": {
+        "owner": "someone",
+        "number": 4
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "projectV2": {
+              "items": {
+                "nodes": [
+                  {
+                    "id": "PVTI_item1",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft one"
+                    },
+                    "fieldValueByName": {
+                      "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                      "name": "A1 First block",
+                      "optionId": "opt1"
+                    }
+                  },
+                  {
+                    "id": "PVTI_item2",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft two"
+                    },
+                    "fieldValueByName": {
+                      "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                      "name": "A2 Second block",
+                      "optionId": "opt2"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 11,
+      "step": "update-options-451",
+      "variables": {
+        "fieldId": "PVTSSF_field1",
+        "options": [
+          {
+            "id": "opt1",
+            "name": "A1 First block",
+            "color": "BLUE",
+            "description": "Goal one, edited. Done when: one."
+          },
+          {
+            "id": "opt2",
+            "name": "A2 Second block",
+            "color": "GREEN",
+            "description": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          },
+          {
+            "id": "opt3",
+            "name": "Standalone",
+            "color": "GRAY",
+            "description": "No larger goal."
+          }
+        ]
+      },
+      "rc": 1,
+      "reply": {
+        "data": {
+          "updateProjectV2Field": null
+        },
+        "errors": [
+          {
+            "type": "UNPROCESSABLE",
+            "path": [
+              "updateProjectV2Field"
+            ],
+            "locations": [
+              {
+                "line": 2,
+                "column": 5
+              }
+            ],
+            "message": "Settings option description is too long (maximum is 450 characters)"
+          }
+        ]
+      }
+    },
+    {
+      "seq": 12,
+      "step": "read-field-after-451",
+      "variables": {
+        "owner": "someone",
+        "number": 4,
+        "name": "Road block"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "__typename": "User",
+            "projectV2": {
+              "id": "PVT_project1",
+              "readme": null,
+              "field": {
+                "__typename": "ProjectV2SingleSelectField",
+                "id": "PVTSSF_field1",
+                "name": "Road block",
+                "options": [
+                  {
+                    "id": "opt1",
+                    "name": "A1 First block",
+                    "color": "BLUE",
+                    "description": "Goal one, edited. Done when: one."
+                  },
+                  {
+                    "id": "opt2",
+                    "name": "A2 Second block",
+                    "color": "GREEN",
+                    "description": "Goal two. Done when: two."
+                  },
+                  {
+                    "id": "opt3",
+                    "name": "Standalone",
+                    "color": "GRAY",
+                    "description": "No larger goal."
+                  },
+                  {
+                    "id": "opt4",
+                    "name": "A3 Third block",
+                    "color": "RED",
+                    "description": "Goal three. Done when: three."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 13,
+      "step": "read-field-before-drop",
+      "variables": {
+        "owner": "someone",
+        "number": 4,
+        "name": "Road block"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "__typename": "User",
+            "projectV2": {
+              "id": "PVT_project1",
+              "readme": null,
+              "field": {
+                "__typename": "ProjectV2SingleSelectField",
+                "id": "PVTSSF_field1",
+                "name": "Road block",
+                "options": [
+                  {
+                    "id": "opt1",
+                    "name": "A1 First block",
+                    "color": "BLUE",
+                    "description": "Goal one, edited. Done when: one."
+                  },
+                  {
+                    "id": "opt2",
+                    "name": "A2 Second block",
+                    "color": "GREEN",
+                    "description": "Goal two. Done when: two."
+                  },
+                  {
+                    "id": "opt3",
+                    "name": "Standalone",
+                    "color": "GRAY",
+                    "description": "No larger goal."
+                  },
+                  {
+                    "id": "opt4",
+                    "name": "A3 Third block",
+                    "color": "RED",
+                    "description": "Goal three. Done when: three."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 14,
+      "step": "update-options-drop-one",
+      "variables": {
+        "fieldId": "PVTSSF_field1",
+        "options": [
+          {
+            "id": "opt1",
+            "name": "A1 First block",
+            "color": "BLUE",
+            "description": "Goal one, edited. Done when: one."
+          },
+          {
+            "id": "opt3",
+            "name": "Standalone",
+            "color": "GRAY",
+            "description": "No larger goal."
+          },
+          {
+            "id": "opt4",
+            "name": "A3 Third block",
+            "color": "RED",
+            "description": "Goal three. Done when: three."
+          }
+        ]
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "updateProjectV2Field": {
+            "projectV2Field": {
+              "id": "PVTSSF_field1",
+              "options": [
+                {
+                  "id": "opt1",
+                  "name": "A1 First block",
+                  "color": "BLUE",
+                  "description": "Goal one, edited. Done when: one."
+                },
+                {
+                  "id": "opt3",
+                  "name": "Standalone",
+                  "color": "GRAY",
+                  "description": "No larger goal."
+                },
+                {
+                  "id": "opt4",
+                  "name": "A3 Third block",
+                  "color": "RED",
+                  "description": "Goal three. Done when: three."
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 15,
+      "step": "read-items-after-drop",
+      "variables": {
+        "owner": "someone",
+        "number": 4
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "projectV2": {
+              "items": {
+                "nodes": [
+                  {
+                    "id": "PVTI_item1",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft one"
+                    },
+                    "fieldValueByName": {
+                      "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                      "name": "A1 First block",
+                      "optionId": "opt1"
+                    }
+                  },
+                  {
+                    "id": "PVTI_item2",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft two"
+                    },
+                    "fieldValueByName": null
+                  },
+                  {
+                    "id": "PVTI_item3",
+                    "content": {
+                      "__typename": "DraftIssue",
+                      "title": "draft three"
+                    },
+                    "fieldValueByName": {
+                      "__typename": "ProjectV2ItemFieldSingleSelectValue",
+                      "name": "Standalone",
+                      "optionId": "opt3"
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 16,
+      "step": "write-readme",
+      "variables": {
+        "projectId": "PVT_project1",
+        "readme": "<readme of 40809 characters>"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "updateProjectV2": {
+            "projectV2": {
+              "id": "PVT_project1"
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 17,
+      "step": "read-readme",
+      "variables": {
+        "owner": "someone",
+        "number": 4,
+        "name": "Road block"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "repositoryOwner": {
+            "__typename": "User",
+            "projectV2": {
+              "id": "PVT_project1",
+              "readme": "<readme of 40809 characters>",
+              "field": {
+                "__typename": "ProjectV2SingleSelectField",
+                "id": "PVTSSF_field1",
+                "name": "Road block",
+                "options": [
+                  {
+                    "id": "opt1",
+                    "name": "A1 First block",
+                    "color": "BLUE",
+                    "description": "Goal one, edited. Done when: one."
+                  },
+                  {
+                    "id": "opt3",
+                    "name": "Standalone",
+                    "color": "GRAY",
+                    "description": "No larger goal."
+                  },
+                  {
+                    "id": "opt4",
+                    "name": "A3 Third block",
+                    "color": "RED",
+                    "description": "Goal three. Done when: three."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "seq": 18,
+      "step": "delete-project",
+      "variables": {
+        "projectId": "PVT_project1"
+      },
+      "rc": 0,
+      "reply": {
+        "data": {
+          "deleteProjectV2": {
+            "projectV2": {
+              "id": "PVT_project1"
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -203,8 +203,8 @@ added the single-quote row from `workers.md`.
 An issue that has the coach skill send a message to a worker, or a worker to
 another session, says how the message reaches the session. It quotes each
 sentence of `plugin/skills/coach/SKILL.md` that says who sends one today.
-Since #193, "The finish turn", "Later versions" and rule 19 say that the merge
-notice is the only message that the skill sends to a worker, and step 4 of the
+Since #253, "The finish turn", "Later versions" and rule 19 say that the skill
+sends a worker two messages only, the merge notice and the finish turn, and step 4 of the
 coordinator's default prompt says that a worker sends no message to another
 session.
 Observed in triage on #193: the body said that rule 14 changes, while rule 14

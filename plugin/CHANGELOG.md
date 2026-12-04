@@ -9,11 +9,15 @@ and follows [semantic versioning](https://semver.org/).
 
 ### Changed
 
+- **The coach skill sends the finish turn on the user's word, to one worker per repository at a time.** Rule 19 now allows two messages to a worker: the merge notice, and the finish turn after the user says that the worker's issue is done. The skill sends the finish turn only when no other worker of the repository has a final pull request open, and no other worker of the repository got its finish turn in the conversation without a final pull request that has since merged into `main` (#253).
+  - **Consumers:** the contract number does not change. No key changes.
 - **The CLI sends every GraphQL request on stdin, and retries a query after a transient failure.** `gh api graphql` now gets the query and its variables as one JSON body on stdin (`--input -`), not as command-line arguments, so a large variable such as a project README no longer fails with `ENAMETOOLONG`, and variables keep their JSON types. A query that fails with HTTP 502 or 504, or that gets an empty reply, is tried again up to three times, after 5, 15 and 30 seconds. A mutation is retried only when its caller asks for it. A rate limit and a GraphQL error are not retried (#48).
   - **Consumers:** the contract number does not change. No key changes.
 
 ### Added
 
+- **The coach skill has three new modes: `finish`, `messages` and `releases`.** `finish <ref> [<ref> …] [--retro <n>]` runs `finish-turn.mjs`, which refuses with a `BLOCKED:` line while another worker of the repository has an open final pull request, and otherwise prints the finish turn for the skill to send. `messages <shortId> [<n>]` runs `worker-messages.mjs`, which prints a worker's last assistant messages from its session transcript. `releases [<owner/name> …]` runs `release-status.mjs`, which lists for each base clone the last release tag, the commits on the default branch since it and the declared version. The three scripts are read-only, and `--apply` of `release-status.mjs` fetches tags and asks first (#253).
+  - **Consumers:** the contract number does not change. No key changes.
 - **The `road-block` command sets an issue's road block.** `gvt-fleet road-block <ref> <option> [--apply]` sets the issue's value of the single-select field `Road block` in the project that the issue's repository maps to. `<option>` is the full option name, its first word (for example `G13`) or `Standalone`. Without `--apply` it is a dry run: it prints the options and the current value, and writes nothing. With `--apply` it adds the issue to the project when it is not in it, writes the value only when it differs, and reads it back by item id. It refuses a closed issue, a project with no `Road block` field, and an unknown or ambiguous option (#48).
   - **Consumers:** the contract number does not change. No key changes. The coach skill does not read the new command.
 

@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-03
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #253 and #48). Required fields: an issue that moves a project skill of the coordinator workspace into this plugin quotes each rule of `plugin/skills/coach/SKILL.md` that the skill's scripts or steps break, and says whether the rule or the script changes. Such an issue measures the workspace skill again at triage and dates each measure. No `raw/` capture drove this run: the source is the triage of #253 and #48.
+
 ## 2026-12-02
 
 * **Creation**: `wiki/gastown-comparison.md`, listed in `wiki/index.md` under Design. It compares gvt-fleet with Gas Town (`gastownhall/gastown` at commit `94cc822`) on roles, the life of a unit of work, coordination, state, planning, learning loops, scale and cost, and records the Gas Town ideas that the maintainer set aside, the ones gvt-fleet should not adopt, and gvt-fleet's purpose: short feedback loops for learning and continuous improvement, for agents and users. No `raw/` capture drove this run: the sources are Gas Town's public repository and the public writing cited in the page's `sources`, and the maintainer's review of the draft.

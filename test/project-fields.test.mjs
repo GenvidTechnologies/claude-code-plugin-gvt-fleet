@@ -10,6 +10,7 @@ import {
   readItems,
   readReadme,
   readSingleSelect,
+  removeItem,
   updateOptions,
   writeReadme,
   writeValues,
@@ -216,6 +217,16 @@ test('R230: addItem and readItemValue work by node id', async () => {
   assert.equal(await readItemValue(gh, id, 'Road block'), null);
   assert.equal(await readItemValue(gh, state.items[1].id, 'Road block'), 'A2 Second');
   await assert.rejects(() => readItemValue(gh, 'PVTI_nope', 'Road block'), /cannot read item PVTI_nope/);
+});
+
+test('R230: removeItem deletes one item from the project by id, keeps the others, and refuses an id that is gone', async () => {
+  const { gh, state } = singleFake({});
+  const [first, second] = state.items.map((it) => it.id);
+  assert.equal(await removeItem(gh, state.projectId, first), first);
+  assert.deepEqual(state.items.map((it) => it.id), [second]);
+  assert.equal(gh.calls.filter((c) => c.write).length, 1);
+  await assert.rejects(() => removeItem(gh, state.projectId, first), /cannot remove the item from the project/);
+  assert.deepEqual(state.items.map((it) => it.id), [second]);
 });
 
 // A runner at the process boundary, under a real createGh: `gh api graphql --input -` with the JSON body on stdin.

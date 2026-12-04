@@ -10,7 +10,9 @@ import { main as chunks } from '../plugin/skills/groom/scripts/chunks.mjs';
 import { main as dump } from '../plugin/skills/groom/scripts/dump.mjs';
 import { main as housekeeping } from '../plugin/skills/groom/scripts/housekeeping.mjs';
 import { main as merge } from '../plugin/skills/groom/scripts/merge.mjs';
+import { main as move } from '../plugin/skills/groom/scripts/move.mjs';
 import { main as nextReadback } from '../plugin/skills/groom/scripts/next-readback.mjs';
+import { main as options } from '../plugin/skills/groom/scripts/options.mjs';
 import { main as readme } from '../plugin/skills/groom/scripts/readme.mjs';
 import { main as readmeNext } from '../plugin/skills/groom/scripts/readme-next.mjs';
 import { main as readmePromote } from '../plugin/skills/groom/scripts/readme-promote.mjs';
@@ -19,6 +21,7 @@ import { main as nextSummary } from '../plugin/skills/groom/scripts/next-summary
 import { main as show } from '../plugin/skills/groom/scripts/show.mjs';
 import { main as standaloneNow } from '../plugin/skills/groom/scripts/standalone-now.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { twoProjects } from './helpers/two-projects.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = path.join(ROOT, 'plugin', 'skills', 'groom', 'scripts');
@@ -557,6 +560,62 @@ test('R240: save, readme, readme-next and readme-promote refuse a --dir outside 
       assert.equal(r.rc, 1, argv.join(' '));
       assert.match(r.err, /^REFUSED: work folder /);
       assert.equal(fake.gh.calls.length, 0);
+    }
+  }
+  assert.deepEqual(tree(outside), []);
+});
+
+/** The three option and move cases: each reads a fake project and, without --apply, must write nothing to GitHub. */
+function optionsAndMoveCases() {
+  const ws = workspace('example-org/2');
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const blocks = [
+    { id: 'b1', name: 'B1 One', color: 'BLUE', goal: 'Reach one.', done: 'One is reached.' },
+    { id: 'b2', name: 'B2 Two', color: 'GREEN', goal: 'Reach two.', done: 'Two is reached.' },
+    { id: 'b3', name: 'B3 Three', color: 'RED', goal: 'Reach three.', done: 'Three is reached.' },
+  ];
+  fs.writeFileSync(path.join(dir, 'defs.json'), JSON.stringify({ [PROJECT]: { map: 'unused.json', blocks } }));
+  fs.writeFileSync(path.join(dir, 'move-defs.json'), JSON.stringify({ blocks: { 'B1 One': 'G1 One' } }));
+  const base = { today: DAY, field: 'single', owner: 'org' };
+  const from = fakeProject({ ...base, tag: 'F', options: [{ id: 'o1', name: 'B1 One' }, { id: 'o2', name: 'B2 Two' }, { id: 'o3', name: 'Standalone' }], items: [{ key: 'acme/app#1', optionId: 'o1' }] });
+  const to = fakeProject({ ...base, tag: 'T', options: [{ id: 'p1', name: 'G1 One' }, { id: 'p2', name: 'Standalone' }] });
+  to.state.issues['acme/app#1'] = { ...from.state.issues['acme/app#1'] };
+  const config = path.join(ws, 'config', 'repos.json');
+  const gh = twoProjects(from, to);
+  const cases = [
+    ['options add', options, ['--project', PROJECT, '--defs', 'defs.json'], { from, gh: from.gh }],
+    ['options retire', options, ['--project', PROJECT, '--retire', 'B2', '--note', 'Split.'], { from, gh: from.gh }],
+    ['move', move, ['--repo', 'acme/app', '--from', PROJECT, '--to', 'example-org/2', '--defs', 'move-defs.json', '--config', config], { from, gh }],
+  ];
+  return { ws, cases, to, from };
+}
+
+test('R240: options (add and retire) and move without --apply make no GitHub write and write only under <workspace>/state/', async () => {
+  const { ws, cases, from, to } = optionsAndMoveCases();
+  const before = tree(ws).filter((f) => !f.startsWith('state/'));
+  for (const [name, main, argv, { gh }] of cases) {
+    const r = await run(main, argv, { workspace: ws, gh, sleep: async () => {} });
+    assert.equal(r.rc, 0, `${name}: ${r.err}`);
+    assert.ok(r.out.includes('dry run'), `${name}: ${r.out}`);
+    assert.ok(gh.calls.length > 0, `${name} reads GitHub`);
+    assert.deepEqual(gh.writes(), [], `${name} wrote to GitHub`);
+    assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, `${name}: no file outside state/`);
+  }
+  assert.deepEqual(from.state.optionUpdates, []);
+  assert.deepEqual(from.state.deleted, []);
+  assert.equal(to.state.items.length, 0);
+});
+
+test('R240: options and move refuse a --dir outside <workspace>/state/ before any GitHub call', async () => {
+  const outside = tmp();
+  const { ws, cases } = optionsAndMoveCases();
+  for (const [name, main, argv, { gh }] of cases) {
+    for (const flag of [[], ['--apply']]) {
+      const r = await run(main, [...argv, ...flag, '--dir', outside], { workspace: ws, gh });
+      assert.equal(r.rc, 1, name);
+      assert.match(r.err, /^REFUSED: work folder /);
+      assert.equal(gh.calls.length, 0);
     }
   }
   assert.deepEqual(tree(outside), []);

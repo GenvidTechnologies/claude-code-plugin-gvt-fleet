@@ -21,6 +21,8 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-next.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-promote.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/options.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/move.mjs" *)
 ---
 
 # Groom
@@ -62,6 +64,8 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/readme.mjs` | Takes `--defs <blockdefs.json>` and optional `--date`, `--note <file>`, `--partial`. Writes the "Road blocks" section of the project README. Always saves `readme-<owner>-<N>.before.md` and `.after.md`; with `--apply` it writes the README and saves `.readback.md`, and exits 1 unless the readback is byte-identical. |
 | `scripts/readme-next.mjs` | Takes `--project`, `--section "<heading line>"` and `--paragraph <file>`. Puts the approved Next paragraph into the current iteration's README section. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
 | `scripts/readme-promote.mjs` | Takes `--project`, `--old "<heading>"`, `--closed "<heading>"`, `--end <file>` and `--section <file>`. Closes the old Now section in the README's Iteration history and adds the new Now section, after `iteration promote`. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
+| `scripts/options.mjs` | Takes `--project` and either `--defs <blockdefs.json>` (adds the blocks that the field lacks) or `--retire <id,id,...>` with `--note <text>` (removes the blocks that no item holds; keeps, gray, a block that a closed item holds; refuses while an open item holds one). Keeps the id of every existing option and refuses a description over 450 characters before any write, in the dry run too. Prints `nothing to change` and writes nothing when the field already matches. With `--apply` it writes once and reads the field back, and exits 1 when an id was lost or an option is missing; without it, a dry run. |
+| `scripts/move.mjs` | Takes `--repo`, `--from`, `--to`, `--defs <file>` and `--config <repos.json>`. Moves the open issues (and open pull-request items) of one repository from one project to another, carrying their road blocks, and removes them from the old project only after the new one reads back right. Exits 2 when the config does not map `--repo` to `--to`. With `--apply` it writes; without it, a dry run that writes only `move-plan-<from>-<to>.json`. |
 
 `ready.json` is the saved output of `gvt-fleet ready --all`: run `gvt-fleet sync`, then `gvt-fleet ready --all > <work dir>/ready.json`. The two scripts that need it do not create it. Without the `sync`, an issue that closed after the last sync keeps its class in `ready`.
 
@@ -189,6 +193,78 @@ Report, per project:
 - `scripts/next-summary.mjs --project <owner>/<N>` writes the summary of the road blocks, with the issues of Now and the readiness of each issue. Its `(none)` list shows the issues with no road block.
 - `scripts/standalone-now.mjs --project <owner>/<N>` lists the Standalone issues with what links each one to Now. A link is a reason to read both bodies, not a verdict.
 - `scripts/next-readback.mjs --project <owner>/<N>` lists the Now and Next items from the project side. With `--expect-next <file>`, a file with one `owner/name#N` per line, it prints `expect-next: missing <n>; extra <m>` and exits 1 on a difference.
+
+## Split a road block
+
+Use this when a block has grown past about 40 issues. The other blocks keep their values. Every write below is a dry run unless it gets `--apply`.
+
+1. Start one read-only agent per block to split, all in one message, as in step 2 of Group. Each agent writes `split-<id>.md` (per sub-block: name, goal, done when, issues) and `split-<id>.json` (every issue key of the block to a sub-block id, or to another block id for a move), and checks its key count against the dump.
+2. Build the new map and `blockdefs.json` (see Save). Every issue keeps its current block, except the issues in the split files. A move into a block that was split goes to the right sub-block. Keep each option description (`<goal> Done when: <done>`) at most 450 characters: GitHub refuses a longer one, and it refuses the whole update, not only that option. Leave the retired blocks out of `blockdefs.json`.
+3. Run `scripts/options.mjs --project <owner>/<N> --defs blockdefs.json` as a dry run. It prints the blocks it adds and the new order of the options. Then run it with `--apply`. It keeps the id of every existing option and reads the field back. The evidence is exit 0 and `ids lost 0; names missing 0`.
+4. Run `scripts/save.mjs --defs blockdefs.json` as a dry run (step 2 of Save). Its count of values to write must equal the number of issues whose block changes. Any other count means a value was lost. Ask once for the write, and after the user's yes run it with `--apply`.
+5. Retire the old blocks with `scripts/options.mjs --project <owner>/<N> --retire <id>,<id> --note "Split <date> into <ids>."`, as a dry run first. The dry run prints which options it keeps for closed issues and which it removes. Then:
+   - It refuses with exit 1 while an open item holds a retired block. Move that item first.
+   - A block that a closed item holds stays on the field, gray, with the description `<note> Kept for its closed issues.`, so that the closed item keeps its value.
+   - A block that no item holds is removed.
+   - It prints `nothing to change` and writes nothing when the blocks are already retired.
+
+   Ask once, then run it with `--apply`.
+6. Write a dated note of the split to a file in the work dir. Run `scripts/readme.mjs --defs blockdefs.json --partial --note <file>` as a dry run, and read the diff: the table, its counts and the new note change, and the old notes under the table stay. After the user's yes, run it with `--apply`.
+
+## Regroup the Standalone issues
+
+Use this when the `Standalone` list of a project has grown, or the user asks which of its issues serve a goal. The other issues keep their values.
+
+1. Run `scripts/dump.mjs --project <owner>/<N>`. List the issues whose `roadBlock` starts with `Standalone`. Compare the list with any list the user gave: an issue can become Standalone at triage after that list was made.
+2. Read the options of the `Road block` field with their descriptions (the goal and the done when of each block), and the road-block section of the project README.
+3. Read every Standalone body with `scripts/show.mjs`, and the titles of the other open issues.
+4. Propose, for each issue, one of:
+   - an existing block whose goal or done when covers it. Prefer this, and do not reopen a finished block;
+   - a new block (id, name, goal, done when, color). A new block is a goal with an end, not an area;
+   - `Standalone`, with the reason that it fits no goal.
+
+   Look for issues whose feature another block removes.
+5. For an issue in a repository that `config/repos.json` maps to another project, propose a move (see "Move a repository to another project").
+6. Build the map and `blockdefs.json` with a small script in the work dir. Every open issue keeps its current block (from the `roadBlock` of the dump; the id is the first word of the name, and `standalone` stands for `Standalone`), except the moved ones. Take the goal and done when of each existing block from its option description. Add the new blocks before `standalone`. Leave out the retired options, whose description has no ` Done when: `: `options.mjs` keeps every live option whatever the defs list, and `readme.mjs` would print a retired one with `undefined` as its done when. Check that each description stays within 450 characters.
+7. Run `scripts/options.mjs --project <owner>/<N> --defs blockdefs.json` and `scripts/save.mjs --defs blockdefs.json`, both as dry runs. The options dry run adds exactly the new blocks. The save dry run refuses until those options exist, and it prints the count of values to write, which must equal the number of moved issues.
+8. Write the dated note of the regrouping to a file in the work dir: each new block with its count and what it holds, the issues moved into existing blocks, and each issue that stays Standalone with its reason. Run `scripts/readme.mjs --defs blockdefs.json --partial --note <file>` as a dry run, and read the diff.
+9. Ask once for the three writes: the options, the values (with the count) and the README.
+10. After the user's yes, run in this order:
+    1. `scripts/options.mjs --apply`. The evidence is `ids lost 0; names missing 0`.
+    2. The `scripts/save.mjs` dry run again. The count is the same.
+    3. `scripts/save.mjs --apply`. The evidence is `readback: 0 wrong`.
+    4. `scripts/readme.mjs --partial --note <file> --apply`. The evidence is `readback byte-identical`.
+
+## Move a repository to another project
+
+Use this when the user decides that the issues of one repository belong to another project. The move is in two parts: the user changes the config, then `scripts/move.mjs` moves the items.
+
+1. The user changes the `project` of the repository in the config file `config/repos.json`. This is the user's step, not the script's. Use the config of the workspace's main checkout, not the copy of a worktree, which can map the repository to another project. `move.mjs` reads the file given as `--config` and exits 2 when it does not map `--repo` to `--to`. It exits 64 when `--config` is missing.
+2. Write a defs file in the work dir, a JSON file with three keys:
+   - `options`: the road blocks to add to the target project. Each has a `name` and a `color`. Give `from` (an option name in the old project) to copy its description, or a `description` for a new block.
+   - `blocks`: how each option of the old project maps to an option of the target project (`Standalone` included).
+   - `issues`: overrides for single issues, `"<owner>/<repo>#<N>": "<option in the target>"`. A key of another repository that is already in the target project only has its value changed.
+3. Run the script as a dry run:
+
+   ```
+   node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/move.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --repo <owner/name> --from <owner/N> --to <owner/N> --defs <file> --config <config file>
+   ```
+
+   It reads both projects, prints the plan, and writes only `move-plan-<from>-<to>.json` in the work dir. Check the number of items per target block, the new options, the overrides, and the open issues of other repositories that will become `Standalone` in the old project. It exits 1 and prints `NO TARGET` for each item that has no target option.
+4. The script moves every open item of the repository that the old project holds. Its item list does not tell issues from pull requests, so the open pull-request items of the repository move with the issues. Say so to the user when you show the plan.
+5. Show the plan, and ask once. After the user's yes, run the same command with `--apply`. It does these steps in order:
+   1. Adds the missing options to the target project, keeping every existing option id, and checks that no value changed.
+   2. Adds each item to the target project and sets its value, 10 per call.
+   3. Reads each value back by item id, and prints `<to> readback: <n>/<total> right`. When a value is wrong, it prints it and `<from> left untouched`, and exits 1 before any removal.
+   4. Removes the moved items from the old project, and sets the open issues of other repositories that hold a mapped option there to `Standalone`.
+   5. Removes each mapped option that no item of the old project holds any more, only when the re-read item list has the size that is expected. Otherwise it removes none and prints why. An option that an item still holds stays, and the script lists it.
+   6. Prints the readback of the old project.
+
+   Closed items stay in the old project, so its iteration history keeps them.
+6. Read the last line it prints, `items in <to> whose repository maps elsewhere: …`. GitHub's "auto-add sub-issues" workflow adds the sub-issues of each issue added to a project, and it can lag. A listed item is a stray. Run the dry run again later, and remove each stray from the target project only after the user agrees.
+7. Update the README of both projects: the repository list, the road-block table and a dated note of the move. Then run `gvt-fleet sync` and `gvt-fleet ready --all`, and check the class of the moved issues.
+
+Exit codes of `move.mjs`: 0 moved (or a dry run); 1 an item with no target, a refusal, a GitHub failure or a value that reads back wrong; 2 the config does not map `--repo` to `--to`; 64 usage.
 
 ## The contract
 

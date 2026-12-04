@@ -4,11 +4,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { main as move } from '../plugin/skills/groom/scripts/move.mjs';
+import { main as options } from '../plugin/skills/groom/scripts/options.mjs';
 import { main as readme } from '../plugin/skills/groom/scripts/readme.mjs';
 import { main as readmeNext } from '../plugin/skills/groom/scripts/readme-next.mjs';
 import { main as readmePromote } from '../plugin/skills/groom/scripts/readme-promote.mjs';
 import { main as save } from '../plugin/skills/groom/scripts/save.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { twoProjects } from './helpers/two-projects.mjs';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
 const DAY = '2026-12-04';
@@ -252,6 +255,190 @@ test('R239: save and the README scripts read and write a user-owned project thro
     if (c.vars.owner !== undefined) assert.equal(c.vars.owner, 'someone', c.key);
   }
   assert.ok(fake.gh.calls.some((c) => c.key === 'ReadReadme' && c.vars.owner === 'someone'));
+});
+
+test('R239: options adds the blocks that the field lacks, sends every existing id, and the items keep their values', async () => {
+  const { ws, dir } = workspace();
+  inputs(dir, 'example-org/1', { 1: 'b1' });
+  const fake = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    options: [{ id: 'o1', name: 'B1 One', color: 'BLUE', description: 'Old text.' }],
+    items: [{ key: keyed(1), optionId: 'o1' }],
+  });
+  const dry = await run(options, ['--project', 'example-org/1', '--defs', 'defs.json'], { workspace: ws, gh: fake.gh });
+  assert.equal(dry.rc, 0, dry.err);
+  assert.match(dry.out, /^example-org\/1: 1 options; adding 1: B2\norder: B1 B2\ndry run\n$/);
+  assert.deepEqual(fake.gh.writes(), []);
+
+  const r = await run(options, ['--project', 'example-org/1', '--defs', 'defs.json', '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(r.out.includes('readback: 2 options; ids lost 0; names missing 0\n'), r.out);
+  assert.equal(fake.state.optionUpdates.length, 1);
+  assert.deepEqual(fake.state.optionUpdates[0], [
+    { id: 'o1', name: 'B1 One', color: 'BLUE', description: 'Old text.' },
+    { name: 'B2 Two', color: 'GREEN', description: 'Reach two. Done when: Two is reached.' },
+  ]);
+  assert.equal(fake.state.single.options[0].id, 'o1');
+  assert.equal(fake.itemOf(keyed(1)).optionId, 'o1');
+
+  // A second run has nothing to add and writes nothing.
+  const again = await run(options, ['--project', 'example-org/1', '--defs', 'defs.json', '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(again.rc, 0, again.err);
+  assert.ok(again.out.endsWith('nothing to change\n'));
+  assert.equal(fake.state.optionUpdates.length, 1);
+});
+
+test('R239: options refuses a description over 450 characters before any write, dry run or not', async () => {
+  const { ws, dir } = workspace();
+  const blocks = [{ id: 'b1', name: 'B1 One', color: 'BLUE', goal: 'g', done: 'd' }, { id: 'b3', name: 'B3 Three', goal: 'x'.repeat(445), done: 'done' }];
+  fs.writeFileSync(path.join(dir, 'long.json'), JSON.stringify({ 'example-org/1': { map: 'unused.json', blocks } }));
+  const fake = fakeProject({ today: DAY, field: 'single', owner: 'org', options: [{ id: 'o1', name: 'B1 One' }], items: [{ key: keyed(1), optionId: 'o1' }] });
+  for (const flag of [[], ['--apply']]) {
+    const r = await run(options, ['--project', 'example-org/1', '--defs', 'long.json', ...flag], { workspace: ws, gh: fake.gh });
+    assert.equal(r.rc, 1);
+    assert.match(r.err, /^REFUSED: the description of option "B3 Three" is 4\d\d characters, over the limit of 450\n$/);
+  }
+  assert.deepEqual(fake.gh.writes(), []);
+  assert.deepEqual(fake.state.optionUpdates, []);
+});
+
+const GOALS = [
+  { id: 'o1', name: 'G1 One', color: 'BLUE', description: 'one' },
+  { id: 'o2', name: 'G2 Two', color: 'GREEN', description: 'two' },
+  { id: 'o3', name: 'G3 Three', color: 'RED', description: 'three' },
+  { id: 'o4', name: 'G4 Four', color: 'PINK', description: 'four' },
+];
+
+test('R239: options --retire refuses while an open item holds the block, and keeps a block that a closed item holds', async () => {
+  const { ws } = workspace();
+  const fake = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    options: GOALS,
+    items: [{ key: keyed(1), optionId: 'o1' }, { key: keyed(2), optionId: 'o2' }, { key: keyed(3), optionId: 'o3' }],
+    issues: { [keyed(2)]: { state: 'CLOSED' } },
+  });
+  const open = await run(options, ['--project', 'example-org/1', '--retire', 'G1', '--note', 'Split.', '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(open.rc, 1);
+  assert.equal(open.err, 'REFUSED: open items still hold G1 One. Move them first.\n');
+  assert.deepEqual(fake.gh.writes(), []);
+
+  const r = await run(options, ['--project', 'example-org/1', '--retire', 'G2,G4', '--note', 'Split.', '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(r.out.includes('keep for closed issues: G2; remove: G4\n'), r.out);
+  assert.deepEqual(fake.state.single.options.map((o) => [o.id, o.name, o.color, o.description]), [
+    ['o1', 'G1 One', 'BLUE', 'one'],
+    ['o2', 'G2 Two', 'GRAY', 'Split. Kept for its closed issues.'],
+    ['o3', 'G3 Three', 'RED', 'three'],
+  ]);
+  assert.deepEqual(fake.state.items.map((it) => it.optionId), ['o1', 'o2', 'o3']);
+  assert.ok(r.out.includes('readback: 3 options; ids lost 0; names missing 0\n'));
+});
+
+/** The two projects of a move: acme/app and other/lib in example-org/1 (G blocks), the target example-org/2 (B blocks). */
+function moveSetup({ tamper = null } = {}) {
+  const from = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    tag: 'F',
+    options: [
+      { id: 'f1', name: 'G1 One', description: 'one' },
+      { id: 'f2', name: 'G2 Two', color: 'GREEN', description: 'Reach two. Done when: Two is reached.' },
+      { id: 'fs', name: 'Standalone' },
+    ],
+    items: [
+      { key: keyed(1), optionId: 'f1' },
+      { key: keyed(2), optionId: 'f2' },
+      { key: 'other/lib#9', optionId: 'f1' },
+      { key: keyed(3), optionId: 'f1' },
+    ],
+    issues: { [keyed(3)]: { state: 'CLOSED' } },
+  });
+  const to = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    tag: 'T',
+    options: [{ id: 't1', name: 'B1 One', description: 'b one' }, { id: 'ts', name: 'Standalone' }],
+    tamper,
+  });
+  // The target project has the issues' ids in its fake, so that addItem finds them.
+  for (const k of [keyed(1), keyed(2)]) to.state.issues[k] = { ...from.state.issues[k] };
+  const defs = {
+    options: [{ name: 'B2 Two', color: 'GREEN', from: 'G2 Two' }],
+    blocks: { 'G1 One': 'B1 One', 'G2 Two': 'B2 Two' },
+  };
+  return { from, to, gh: twoProjects(from, to), defs };
+}
+
+function moveFiles(dir, ws, defs, toProject = 'example-org/2') {
+  fs.writeFileSync(path.join(dir, 'move-defs.json'), JSON.stringify(defs));
+  const config = path.join(ws, 'config', 'repos.json');
+  fs.mkdirSync(path.dirname(config), { recursive: true });
+  fs.writeFileSync(config, JSON.stringify({ version: 1, repos: [{ repo: 'acme/app', project: toProject }, { repo: 'other/lib', project: 'example-org/1' }] }));
+  return ['--repo', 'acme/app', '--from', 'example-org/1', '--to', 'example-org/2', '--defs', 'move-defs.json', '--config', config];
+}
+
+test('R239: move adds the options and the issues to the target, reads each value back, and then removes the items from the old project', async () => {
+  const { ws, dir } = workspace();
+  const { from, to, gh, defs } = moveSetup();
+  const argv = moveFiles(dir, ws, defs);
+  const dry = await run(move, argv, { workspace: ws, gh });
+  assert.equal(dry.rc, 0, dry.err);
+  assert.ok(dry.out.includes('acme/app: 2 open items in example-org/1; 0 already in example-org/2\n'), dry.out);
+  assert.ok(dry.out.includes('open issues of other repositories in mapped blocks of example-org/1 (set to Standalone there): other/lib#9\n'));
+  assert.deepEqual(gh.writes(), []);
+  assert.ok(fs.existsSync(path.join(dir, 'move-plan-example-org-1-example-org-2.json')));
+
+  const r = await run(move, [...argv, '--apply'], { workspace: ws, gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(r.out.includes('example-org/2 readback: 2/2 right\n'), r.out);
+  assert.ok(Array.isArray(from.state.deleted));
+  assert.equal(from.state.deleted.length, 2);
+  // The target holds both issues with the right value; the new option has the old option's text and the old ids are kept.
+  const named = (fake, key) => fake.state.single.options.find((o) => o.id === fake.itemOf(key).optionId)?.name;
+  assert.equal(named(to, keyed(1)), 'B1 One');
+  assert.equal(named(to, keyed(2)), 'B2 Two');
+  assert.equal(to.state.single.options[0].id, 't1');
+  assert.deepEqual(to.state.single.options.map((o) => o.name), ['B1 One', 'B2 Two', 'Standalone']);
+  assert.equal(to.state.single.options[1].description, 'Reach two. Done when: Two is reached.');
+  // The old project: the moved items are gone, the other repository's issue is Standalone, the closed item stays,
+  // G2 (held by no item now) is removed and G1 (held by the closed item) stays.
+  assert.deepEqual(from.state.items.map((it) => it.key), ['other/lib#9', keyed(3)]);
+  assert.equal(named(from, 'other/lib#9'), 'Standalone');
+  assert.equal(named(from, keyed(3)), 'G1 One');
+  assert.deepEqual(from.state.single.options.map((o) => o.id), ['f1', 'fs']);
+  assert.ok(r.out.includes('example-org/1: options kept, still held by an item: G1 One\n'));
+  assert.ok(r.out.includes('example-org/1 readback: 0 moved issues still present; items 4 -> 2\n'));
+});
+
+test('R239: move removes nothing from the old project when a value in the target reads back wrong', async () => {
+  const { ws, dir } = workspace();
+  // The target project loses the value of its last item right after each value write.
+  const { from, to, gh, defs } = moveSetup({ tamper: (op, state) => { if (op === 'WriteValues') state.items.at(-1).optionId = null; } });
+  const argv = moveFiles(dir, ws, defs);
+  const r = await run(move, [...argv, '--apply'], { workspace: ws, gh });
+  assert.equal(r.rc, 1);
+  assert.ok(r.out.includes('  WRONG acme/app#2: want B2 Two, got no value\n'), r.out);
+  assert.ok(r.out.includes('example-org/1 left untouched\n'));
+  assert.ok(Array.isArray(from.state.deleted));
+  assert.deepEqual(from.state.deleted, []);
+  assert.equal(from.state.items.length, 4);
+  assert.equal(to.state.items.length, 2);
+});
+
+test('R239: move refuses with exit 2 and no GitHub call when the config does not map the repository to the target', async () => {
+  const { ws, dir } = workspace();
+  const { gh, defs } = moveSetup();
+  const argv = moveFiles(dir, ws, defs, 'example-org/1');
+  const r = await run(move, argv, { workspace: ws, gh });
+  assert.equal(r.rc, 2);
+  assert.match(r.err, /maps acme\/app to example-org\/1, not example-org\/2\. Change the config first\.\n$/);
+  assert.equal(gh.calls.length, 0);
 });
 
 test('R239: a project that is not in the form owner/N is a usage failure with exit 64 and no GitHub call', async () => {

@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-04
 
+* **Update**: `wiki/gastown-comparison.md`, `wiki/issue-triage.md` (#253). The comparison says that the skill sends the finish turn on the user's word, one worker per repository at a time (rule 19), and that it sends a worker two messages. The triage contract names both messages where it quotes what the coach skill says about who sends one. No `raw/` capture drove this run: the source is issue #253.
 * **Update**: `wiki/coordinator/classes.md`, `wiki/coordinator.md`, `wiki/issue-triage.md` (#48). `coordinator.md` lists `road-block` among the commands that refuse a task id and those that talk to GitHub. `classes.md` gets a section for the new `road-block` command: usage, the dry run and `--apply`, the result keys and the exit codes. The "Set road block" recipe of the triage contract runs that command, with a dry run as the preview, in place of the workspace script. No `raw/` capture drove this run: the source is issue #48.
 
 ## 2026-12-02

@@ -19,7 +19,7 @@ import {
   dispatchTaskArgs,
   promptFilePath,
   writePromptFile,
-} from './lib/task-dispatch.mjs';
+} from '../../../cli/lib/task-dispatch.mjs';
 
 const USAGE = 'usage: node dispatch-release.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name> <vX.Y.Z> [notes ...]';
 const fwd = (p) => String(p).replace(/\\/g, '/');

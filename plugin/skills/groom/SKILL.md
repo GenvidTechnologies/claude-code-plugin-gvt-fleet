@@ -1,6 +1,6 @@
 ---
 name: groom
-description: Grooms the open issues of a gvt-fleet workspace's GitHub projects. It reads every open issue of a project, groups the issues into road blocks (larger goals with a done-when) with read-only agents, checks the backlog for mechanical problems (duplicates, missing links, issues missing from their project, issues with no road block, untriaged issues), starts a triage task for the untriaged issues of one repository, and reports. On the user's yes for each batch, it saves the road blocks to the project, sets the Next goal, promotes the iteration, splits or regroups road blocks, and moves a repository to another project. Use for a planning or grooming session, or when the user asks which goals the open issues serve, in a session started at the root of a gvt-fleet workspace, when the user types /gvt-fleet:groom.
+description: Grooms the open issues of a gvt-fleet workspace's GitHub projects. It reads every open issue of a project, groups the issues into road blocks (larger goals with a done-when) with read-only agents, checks the backlog for mechanical problems (duplicates, missing links, issues missing from their project, issues with no road block, untriaged issues), starts a triage task for the untriaged issues of one repository, and reports. On the user's yes for each batch, it saves the road blocks to the project, sets the Next goal, promotes the iteration, splits or regroups road blocks, and moves a repository to another project. It can also start the Next-goal or after-promote grooming as a task worker, after the user's yes. Use for a planning or grooming session, or when the user asks which goals the open issues serve, in a session started at the root of a gvt-fleet workspace, when the user types /gvt-fleet:groom.
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json check-config)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json sync)
@@ -69,6 +69,7 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/options.mjs` | Takes `--project` and either `--defs <blockdefs.json>` (adds the blocks that the field lacks) or `--retire <id,id,...>` with `--note <text>` (removes the blocks that no item holds; keeps, gray, a block that a closed item holds; refuses while an open item holds one). Keeps the id of every existing option and refuses a description over 450 characters before any write, in the dry run too. Prints `nothing to change` and writes nothing when the field already matches. With `--apply` it writes once and reads the field back, and exits 1 when an id was lost or an option is missing; without it, a dry run. |
 | `scripts/move.mjs` | Takes `--repo`, `--from`, `--to`, `--defs <file>` and `--config <repos.json>`. Moves the open issues (and open pull-request items) of one repository from one project to another, carrying their road blocks, and removes them from the old project only after the new one reads back right. Exits 2 when the config does not map `--repo` to `--to`. With `--apply` it writes; without it, a dry run that writes only `move-plan-<from>-<to>.json`. |
 | `scripts/set-next.mjs` | Takes `--project`, `--title <file>` (the approved iteration title on one line) and `--refs <file>` (one `owner/repo#N` per line). With `--apply` it runs `iteration plan` with the title, then `class <ref> next` for each issue, checks each reply, stops at the first check that fails (exit 1) and prints `OK` at the end. It writes the CLI replies to `set-next-<owner>-<N>.log` in the work dir. Without `--apply`, a dry run: it runs only `iteration list`, prints the layout, the title, the refs and the commands it would run, and refuses (exit 1) when the project already has a Next iteration. |
+| `scripts/dispatch-groom.mjs` | Takes `<after-promote\|next-only> <owner/name> <slug>`, and optional `--project`, `--apply`, `--allow-self`. Builds the prompt of a grooming task worker from `iteration list`, `status` and the project's items, and starts it with `dispatch --task … --prompt-file` on `--apply`. Without `--apply` it prints the prompt and the command. Not pre-approved in `allowed-tools` (see "Dispatch the grooming"). |
 
 `ready.json` is the saved output of `gvt-fleet ready --all`: run `gvt-fleet sync`, then `gvt-fleet ready --all > <work dir>/ready.json`. The two scripts that need it do not create it. Without the `sync`, an issue that closed after the last sync keeps its class in `ready`.
 
@@ -79,7 +80,7 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 1. Write no file in a base clone. The skill and its scripts write under `${CLAUDE_PROJECT_DIR}/state/` only.
 2. Ask once per batch of writes, never per issue, and write nothing that the user did not approve.
 3. Read before every write, and read every write back before it counts as done. A count in the report comes from a command, not from an agent's summary.
-4. Never dispatch a worker of an issue, and never promote an iteration except in "Close the iteration and promote Next", on the user's ask. The only worker this skill starts is the triage task of "Triage the untriaged issues", for the repository and the issues the user approves.
+4. Never dispatch a worker of an issue, and never promote an iteration except in "Close the iteration and promote Next", on the user's ask. This skill starts two workers, both task workers: the triage task of "Triage the untriaged issues", for the repository and the issues the user approves, and the grooming task of "Dispatch the grooming", for the repository, mode and slug the user approves.
 5. Run `gvt-dev:triage-issues` only in interactive mode.
 6. An issue, pull request or comment that you write in a public repository names no private organization, repository, issue, pull request, branch or user, and no machine path. Describe the private item in prose.
 7. Report a key that a command left out as "not reported", not as an empty value.
@@ -319,6 +320,26 @@ Use this when the user decides that the issues of one repository belong to anoth
 
 Exit codes of `move.mjs`: 0 moved (or a dry run); 1 an item with no target, a refusal, a GitHub failure or a value that reads back wrong; 2 the config does not map `--repo` to `--to`; 64 usage.
 
+## Dispatch the grooming
+
+Use this when the user asks for the grooming of "Propose and set the Next goal", or of "Close the iteration and promote Next" from step 3, to run as a task worker, not in this session. The worker gets its own worktree of one repository, and its final pull request carries the retro's changes. `scripts/dispatch-groom.mjs` builds the worker's prompt and starts the task, as the coach skill's triage task helper does (see "Release and triage tasks" in the coach skill).
+
+The script takes `<after-promote|next-only> <owner/name> <slug>`, and optional `--project <owner/N>`, `--apply` and `--allow-self`. `<owner/name>` is the repository whose base clone holds the worktree, and `<slug>` is the task name. Both come from the user.
+
+1. Choose the mode. The script decides from the dates of `iteration list`, which cannot tell a promote from an iteration that started the day after the previous one ended on its own. So ask the user which mode applies, and do not take it from the dates alone.
+   - `after-promote`: a promote ended an iteration today. The project needs a Now that starts today or later and a completed iteration that ended today or later. The worker does steps 3 and 4 of "Close the iteration and promote Next" (the Standalone issues that join the new Now, and the README history), then "Propose and set the Next goal", then "Report".
+   - `next-only`: a Now runs, no promote ran today and the project has no Next iteration. The worker does "Propose and set the Next goal" and "Report" only.
+2. Run the script with no `--apply`. It reads `iteration list` and `status` through the CLI, and reads the Now items and, for `after-promote`, the old Now items from the project side. Without `--project`, it covers every project that fits the mode and names each other project on stderr as `skipped <project>: <why>`. With `--project`, it covers that project and refuses when it does not fit. When no project fits, it prints `REFUSED: no project fits <mode>` and exits 1, and writes and dispatches nothing. A usage error exits 64 before any CLI call.
+3. The dry run writes no file. It prints `prompt:`, the prompt, and `command: gvt-fleet dispatch --task …`. Show the prompt to the user. It states which sections the worker runs and no others, and that the worker:
+   - asks the user once for each batch of writes, and writes only what the user approved;
+   - never dispatches a worker of an issue and never runs `iteration promote`, and names a Now issue that has no worker in its report, for the coach to start;
+   - writes no private name in a public repository;
+   - runs the retro, puts its changes in side pull requests that the user merges, then opens one final pull request into `main` that the coach merges.
+4. Ask once. After the user's yes, run the same command with `--apply`. It writes the prompt to `<workspace>/state/prompts/<owner>-<name>@<slug>.txt` and runs `dispatch --task <owner/name> <slug> --prompt-file <file>`. Add `--allow-self` only when the user says yes for the workspace's own repository (`coach.workspaceRepo` in `check-config`).
+5. Report the result of the dispatch from its output: `status`, `key`, `step` and `reason`. Say that the user can follow the worker with the coach skill. The script exits 0 when the task started, 1 on a failed read, a refusal or a failed dispatch, and 64 on usage.
+
+The script is not pre-approved in `allowed-tools`: a rule with a wildcard for the arguments would allow `--apply` too, so each call asks the user. Start one grooming task at a time.
+
 ## The contract
 
 This skill was written for `coach.contract: 2`. The preflight refuses any other number. The canonical list of keys is `wiki/coordinator/coach-skill-contract.md` in the repository of this plugin, next to the CLI's source. A test there compares the union of this table and the coach skill's table with the keys that page says the skills read. The skill reads only these keys. A key that is missing from the output means "not reported". Report it that way. Do not read it as an empty value.
@@ -327,7 +348,7 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 |---|---|
 | `check-config` | `coach.contract`, `coach.workspaceRepo` |
 | `sync` | `errors`, `stopped.reason`, `stopped.resetAt` |
-| `status` | `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].session.shortId` |
+| `status` | `workers[].key`, `state`, `reason`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].session.shortId` |
 | `ready` | `issues[].key`, `issues[].title`, `issues[].ready`, `issues[].reasons`, `issues[].class` |
 | `class` | `status`, `class`, `previous`, `iteration.id`, `iteration.title`, `reason` |
 | `dispatch` | `status`, `key`, `step`, `reason` |

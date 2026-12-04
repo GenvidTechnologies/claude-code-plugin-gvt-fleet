@@ -33,7 +33,7 @@ function keyMap(rows) {
 }
 
 export const SKILL_HEADER = '| Command | Keys read |';
-export const PAGE_HEADER = '| Command | Keys the skill reads | Listed, not read by the skill |';
+export const PAGE_HEADER = '| Command | Keys the skills read | Listed, not read by the skills |';
 
 /** The keys of the skill's table ("The contract" in SKILL.md), by command. */
 export const skillKeys = (text) => keyMap(tableRows(text.slice(text.indexOf('## The contract')), SKILL_HEADER));

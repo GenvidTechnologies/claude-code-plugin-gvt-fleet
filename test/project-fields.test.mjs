@@ -1,7 +1,20 @@
 process.env.GVT_FLEET_FAKE_ONLY = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { OPTION_DESCRIPTION_MAX, optionsUpdateRefusal } from '../plugin/cli/lib/project-fields.mjs';
+import {
+  OPTION_DESCRIPTION_MAX,
+  addItem,
+  createSingleSelect,
+  optionsUpdateRefusal,
+  readItemValue,
+  readItems,
+  readReadme,
+  readSingleSelect,
+  updateOptions,
+  writeReadme,
+  writeValues,
+} from '../plugin/cli/lib/project-fields.mjs';
+import { createGh } from '../plugin/cli/lib/gh.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
 
 const opt = (id, name, description = 'goal') => ({ id, name, color: 'BLUE', description });
@@ -88,4 +101,193 @@ test('R230: the fake answers an aliased batch write with one item per alias, and
   assert.equal(m.errors[0].type, 'NOT_FOUND');
   assert.equal(m.data.repositoryOwner.__typename, 'Organization');
   assert.equal(m.data.repositoryOwner.projectV2.field, null);
+});
+
+const P = { owner: 'someone', number: 1 };
+
+test('R230: readSingleSelect and readItems read a user-owned project; a missing field is null', async () => {
+  const { gh, state } = singleFake({ owner: 'user' });
+  const r = await readSingleSelect(gh, P, 'Road block');
+  assert.equal(r.projectId, state.projectId);
+  assert.ok(r.field, 'the field is read');
+  assert.deepEqual(r.field.options.map((o) => o.name), ['A1 First', 'A2 Second']);
+  assert.equal(r.field.options[0].description, 'one');
+  const items = await readItems(gh, P, 'Road block');
+  assert.deepEqual([...items.keys()], ['acme/app#1', 'acme/app#2']);
+  assert.equal(items.get('acme/app#2').value, 'A2 Second');
+  assert.equal(items.get('acme/app#1').state, 'OPEN');
+  assert.equal(items.get('acme/app#1').itemId, state.items[0].id);
+  const none = fakeProject({ today: '2026-12-04', field: false, owner: 'user' });
+  const missing = await readSingleSelect(none.gh, P, 'Road block');
+  assert.equal(missing.field, null);
+  assert.equal(missing.projectId, none.state.projectId);
+});
+
+test('R230: readItems follows the pages of the item list', async () => {
+  const items = Array.from({ length: 5 }, (_, i) => ({ key: `acme/app#${i + 1}`, optionId: i === 0 ? 'opt1' : null }));
+  const { gh } = singleFake({ items, pageSize: 2 });
+  const got = await readItems(gh, P, 'Road block');
+  assert.equal(got.size, 5);
+  assert.equal(got.get('acme/app#1').value, 'A1 First');
+  assert.equal(got.get('acme/app#5').value, null);
+  assert.equal(gh.calls.filter((c) => c.key === 'ReadItems').length, 3);
+});
+
+test('R230: updateOptions refuses an over-450 description and writes nothing', async () => {
+  const { gh, state } = singleFake();
+  const want = [
+    { id: 'opt1', name: 'A1 First', color: 'BLUE', description: 'x'.repeat(451) },
+    { id: 'opt2', name: 'A2 Second', color: 'GREEN', description: 'two' },
+  ];
+  const r = await updateOptions(gh, P, 'Road block', want);
+  assert.equal(r.status, 'refused');
+  assert.match(r.reason, /A1 First/);
+  assert.equal(gh.writes().length, 0);
+  assert.equal(state.optionUpdates.length, 0);
+});
+
+test('R230: updateOptions refuses an update that leaves an option id out, unless it is retired', async () => {
+  const { gh, state } = singleFake();
+  const want = [{ id: 'opt1', name: 'A1 First', color: 'BLUE', description: 'one' }];
+  const refused = await updateOptions(gh, P, 'Road block', want);
+  assert.equal(refused.status, 'refused');
+  assert.equal(gh.writes().length, 0);
+  const done = await updateOptions(gh, P, 'Road block', want, { retire: ['opt2'] });
+  assert.equal(done.status, 'updated');
+  assert.deepEqual(done.lost, []);
+  assert.deepEqual(state.items.map((it) => it.optionId), ['opt1', null]);
+});
+
+test('R230: updateOptions keeps item values when ids are kept and reports a name that the readback lacks', async () => {
+  const { gh, state } = singleFake();
+  const want = [
+    { id: 'opt1', name: 'A1 First', color: 'BLUE', description: 'one, edited' },
+    { id: 'opt2', name: 'A2 Second', color: 'GREEN', description: 'two' },
+    { name: 'A3 Third', color: 'RED', description: 'three' },
+  ];
+  const r = await updateOptions(gh, P, 'Road block', want);
+  assert.equal(r.status, 'updated');
+  assert.ok(Array.isArray(r.options));
+  assert.deepEqual(r.options.map((o) => o.name), ['A1 First', 'A2 Second', 'A3 Third']);
+  assert.deepEqual(r.lost, []);
+  assert.deepEqual(r.missing, []);
+  assert.deepEqual(state.items.map((it) => it.optionId), ['opt1', 'opt2']);
+  // A server that drops an option that was written: the readback reports it as lost and as missing.
+  const tampered = singleFake({ tamper: (op, s) => op === 'UpdateOptions' && (s.single.options = s.single.options.slice(0, 1)) });
+  const t = await updateOptions(tampered.gh, P, 'Road block', want.slice(0, 2));
+  assert.deepEqual(t.lost, ['opt2']);
+  assert.deepEqual(t.missing, ['A2 Second']);
+});
+
+test('R230: writeValues sends 12 writes in two batches of 10 and 2 and reads each back by item id', async () => {
+  const items = Array.from({ length: 12 }, (_, i) => ({ key: `acme/app#${i + 1}`, optionId: null }));
+  const { gh, state } = singleFake({ items });
+  const writes = state.items.map((it) => ({ itemId: it.id, optionId: 'opt2' }));
+  const r = await writeValues(gh, { projectId: state.projectId, fieldId: state.single.id, fieldName: 'Road block' }, writes);
+  assert.deepEqual(r, { written: 12, skipped: 0, mismatched: [] });
+  const batches = gh.calls.filter((c) => c.key === 'WriteValues');
+  assert.equal(batches.length, 2);
+  assert.deepEqual(batches.map((c) => (c.query.match(/updateProjectV2ItemFieldValue\(/g) ?? []).length), [10, 2]);
+  assert.equal(gh.calls.filter((c) => c.key === 'ReadItemValue').length, 12);
+  assert.ok(state.items.every((it) => it.optionId === 'opt2'));
+});
+
+test('R230: writeValues skips a write whose value already holds and reports a value that did not stick', async () => {
+  const { gh, state } = singleFake();
+  const [a, b] = state.items;
+  const target = { projectId: state.projectId, fieldId: state.single.id, fieldName: 'Road block' };
+  const skipped = await writeValues(gh, target, [
+    { itemId: a.id, optionId: 'opt1', from: 'opt1' },
+    { itemId: b.id, optionId: 'opt1', from: 'opt2' },
+  ]);
+  assert.deepEqual(skipped, { written: 1, skipped: 1, mismatched: [] });
+  assert.equal(state.valueWrites.length, 1);
+  const bad = singleFake({ tamper: (op, s) => op === 'WriteValues' && (s.items[0].optionId = 'opt2') });
+  const x = await writeValues(bad.gh, { projectId: bad.state.projectId, fieldId: bad.state.single.id, fieldName: 'Road block' }, [{ itemId: bad.state.items[0].id, optionId: 'opt1' }]);
+  assert.equal(x.written, 1);
+  assert.deepEqual(x.mismatched, [{ itemId: bad.state.items[0].id, want: 'opt1', got: 'opt2' }]);
+});
+
+test('R230: addItem and readItemValue work by node id', async () => {
+  const { gh, state } = singleFake({ issues: { 'acme/app#3': {} } });
+  const id = await addItem(gh, state.projectId, 'I_acme/app#3');
+  assert.equal(state.items.length, 3);
+  assert.equal(id, state.items[2].id);
+  assert.equal(await readItemValue(gh, id, 'Road block'), null);
+  assert.equal(await readItemValue(gh, state.items[1].id, 'Road block'), 'A2 Second');
+  await assert.rejects(() => readItemValue(gh, 'PVTI_nope', 'Road block'), /cannot read item PVTI_nope/);
+});
+
+// A runner at the process boundary, under a real createGh: `gh api graphql --input -` with the JSON body on stdin.
+function stubRun(answer) {
+  const calls = [];
+  const run = async (argv, { input } = {}) => {
+    const body = input ? JSON.parse(input) : null;
+    calls.push({ argv, input, body });
+    return answer(body, calls.length);
+  };
+  return { run, calls };
+}
+const okReply = (data, errors) => ({ code: 0, stdout: JSON.stringify({ data, ...(errors ? { errors } : {}) }), stderr: '' });
+
+test('R230: a README of over 37 KB goes on stdin, not argv, and reads back byte-identical', async () => {
+  let stored = null;
+  const { run, calls } = stubRun((body) => {
+    if (/mutation WriteReadme/.test(body.query)) {
+      stored = body.variables.readme;
+      return okReply({ updateProjectV2: { projectV2: { id: 'PVT_x' } } });
+    }
+    return okReply({ repositoryOwner: { projectV2: { id: 'PVT_x', readme: stored } } });
+  });
+  const gh = createGh({ run, sleep: async () => {}, waitsMs: [] });
+  const text = `# Road blocks\n\n${('line with "quotes", a \\ backslash and an accent ' + String.fromCharCode(0xe9) + '\n').repeat(900)}`;
+  assert.ok(text.length > 37000);
+  const r = await writeReadme(gh, P, 'PVT_x', text);
+  assert.equal(r.status, 'written');
+  assert.equal(r.readback, text);
+  const write = calls.find((c) => /mutation WriteReadme/.test(c.body.query));
+  assert.ok(write.input.length > 37000, 'the body is on stdin');
+  assert.deepEqual(write.argv, ['gh', 'api', 'graphql', '--input', '-']);
+  assert.ok(write.argv.join(' ').length < 100);
+  const read = await readReadme(gh, P);
+  assert.deepEqual(read, { projectId: 'PVT_x', readme: text });
+  // A readback that differs is reported, not hidden.
+  const wrong = createGh({ run: stubRun((body) => (/mutation/.test(body.query) ? okReply({ updateProjectV2: { projectV2: { id: 'PVT_x' } } }) : okReply({ repositoryOwner: { projectV2: { id: 'PVT_x', readme: 'cut' } } }))).run, sleep: async () => {}, waitsMs: [] });
+  assert.equal((await writeReadme(wrong, P, 'PVT_x', text)).status, 'mismatch');
+});
+
+test('R230: createSingleSelect sends its mutation once, even when GitHub answers 502', async () => {
+  const { run, calls } = stubRun((body) => {
+    if (/mutation CreateSingleSelect/.test(body.query)) return { code: 1, stdout: '', stderr: 'gh: HTTP 502 Bad Gateway' };
+    return okReply(
+      { repositoryOwner: { projectV2: { id: 'PVT_x', field: null } } },
+      [{ type: 'NOT_FOUND', path: ['repositoryOwner', 'projectV2', 'field'], message: 'Could not resolve to a Unions::ProjectV2FieldConfiguration with the name Road block' }],
+    );
+  });
+  const gh = createGh({ run, sleep: async () => {}, waitsMs: [0, 0, 0] });
+  await assert.rejects(() => createSingleSelect(gh, P, 'Road block', [{ name: 'A1 First', color: 'BLUE', description: '' }]), /502/);
+  assert.equal(calls.filter((c) => /mutation CreateSingleSelect/.test(c.body.query)).length, 1);
+  // The field is read again after the failure (a query, which may be retried), so the caller learns whether it exists.
+  assert.equal(calls.filter((c) => /query ReadSingleSelect/.test(c.body.query)).length, 2);
+});
+
+test('R230: createSingleSelect reports a field that exists after a failed create, and creates one on the fake', async () => {
+  let created = false;
+  const field = { id: 'PVTSSF_x', name: 'Road block', options: [] };
+  const { run } = stubRun((body) => {
+    if (/mutation CreateSingleSelect/.test(body.query)) {
+      created = true;
+      return { code: 1, stdout: '', stderr: 'gh: connection reset' };
+    }
+    return okReply({ repositoryOwner: { projectV2: { id: 'PVT_x', field: created ? field : null } } });
+  });
+  const gh = createGh({ run, sleep: async () => {}, waitsMs: [] });
+  const r = await createSingleSelect(gh, P, 'Road block', []);
+  assert.equal(r.status, 'exists-after-failure');
+  assert.equal(r.field.id, 'PVTSSF_x');
+
+  const none = fakeProject({ today: '2026-12-04', field: false, owner: 'user' });
+  const c = await createSingleSelect(none.gh, P, 'Road block', [{ name: 'A1 First', color: 'BLUE', description: 'one' }]);
+  assert.equal(c.status, 'created');
+  assert.deepEqual(c.field.options.map((o) => o.name), ['A1 First']);
 });

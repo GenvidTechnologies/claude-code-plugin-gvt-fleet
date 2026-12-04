@@ -112,6 +112,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
       data: { repositoryOwner: { __typename: state.ownerKind, projectV2: { id: state.projectId, readme: state.readme, field: singleNode() } } },
       errors: state.single ? null : [{ type: 'NOT_FOUND', path: ['repositoryOwner', 'projectV2', 'field'], message: `Could not resolve to a Unions::ProjectV2FieldConfiguration with the name ${singleName}` }],
     }),
+    ReadReadme: () => ok({ repositoryOwner: { __typename: state.ownerKind, projectV2: { id: state.projectId, readme: state.readme } } }),
     ReadItems: (vars) => {
       const start = vars.cursor ? Number(vars.cursor) : 0;
       const page = state.items.slice(start, start + pageSize);

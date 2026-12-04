@@ -10,11 +10,20 @@ import { main as chunks } from '../plugin/skills/groom/scripts/chunks.mjs';
 import { main as dump } from '../plugin/skills/groom/scripts/dump.mjs';
 import { main as housekeeping } from '../plugin/skills/groom/scripts/housekeeping.mjs';
 import { main as merge } from '../plugin/skills/groom/scripts/merge.mjs';
+import { main as move } from '../plugin/skills/groom/scripts/move.mjs';
 import { main as nextReadback } from '../plugin/skills/groom/scripts/next-readback.mjs';
+import { main as options } from '../plugin/skills/groom/scripts/options.mjs';
+import { main as readme } from '../plugin/skills/groom/scripts/readme.mjs';
+import { main as readmeNext } from '../plugin/skills/groom/scripts/readme-next.mjs';
+import { main as readmePromote } from '../plugin/skills/groom/scripts/readme-promote.mjs';
+import { main as save } from '../plugin/skills/groom/scripts/save.mjs';
 import { main as nextSummary } from '../plugin/skills/groom/scripts/next-summary.mjs';
+import { main as setNext } from '../plugin/skills/groom/scripts/set-next.mjs';
 import { main as show } from '../plugin/skills/groom/scripts/show.mjs';
 import { main as standaloneNow } from '../plugin/skills/groom/scripts/standalone-now.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { fakeSetNextCli, PROJECT as NEXT_PROJECT } from './helpers/set-next-cli.mjs';
+import { twoProjects } from './helpers/two-projects.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SCRIPTS = path.join(ROOT, 'plugin', 'skills', 'groom', 'scripts');
@@ -504,4 +513,152 @@ test('R240: no groom script or CLI module reads a project through organization(l
   walk(path.join(ROOT, 'plugin', 'cli', 'lib'));
   assert.ok(files.length > 10, 'a scan of nothing is not a pass');
   for (const f of files) assert.ok(!fs.readFileSync(f, 'utf8').includes('organization(login'), f);
+});
+
+/** A workspace whose default work folder holds the inputs of the four write scripts, and a fake project with a README. */
+function writeInputs() {
+  const ws = workspace();
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const blocks = [{ id: 'b1', name: 'B1 One', color: 'BLUE', goal: 'Reach one.', done: 'One is reached.' }];
+  fs.writeFileSync(path.join(dir, 'issues-example-org-1.json'), JSON.stringify([{ repo: 'acme/app', number: 1 }]));
+  fs.writeFileSync(path.join(dir, 'blocks-example-org-1.json'), JSON.stringify({ 'app#1': 'b1' }));
+  fs.writeFileSync(path.join(dir, 'defs.json'), JSON.stringify({ [PROJECT]: { map: 'blocks-example-org-1.json', blocks } }));
+  fs.writeFileSync(path.join(dir, 'para.md'), '**Next.** Goal.');
+  fs.writeFileSync(path.join(dir, 'end.md'), '**Issues at the end.** None.');
+  fs.writeFileSync(path.join(dir, 'section.md'), '### Iteration 2: 2026-12-01 (Now)\nGoal two.');
+  const readmeText = '# P\n\n## Iteration history\n\n### Iteration 1: 2026-11-20 (Now)\n**Next.** Not set yet.\n';
+  const fake = fakeProject({ today: DAY, field: 'single', owner: 'org', options: [{ id: 'o1', name: 'B1 One' }], items: [{ key: 'acme/app#1' }], readme: readmeText });
+  return { ws, dir, fake, readmeText };
+}
+
+const WRITE_CASES = [
+  [save, ['--defs', 'defs.json']],
+  [readme, ['--defs', 'defs.json']],
+  [readmeNext, ['--project', PROJECT, '--section', '### Iteration 1: 2026-11-20 (Now)', '--paragraph', 'para.md']],
+  [readmePromote, ['--project', PROJECT, '--old', '### Iteration 1: 2026-11-20 (Now)', '--closed', '### Iteration 1: 2026-11-20 (closed)', '--end', 'end.md', '--section', 'section.md']],
+];
+
+test('R240: save, readme, readme-next and readme-promote without --apply make no GitHub write and write only under <workspace>/state/', async () => {
+  for (const [main, argv] of WRITE_CASES) {
+    const { ws, fake, readmeText } = writeInputs();
+    const before = tree(ws).filter((f) => !f.startsWith('state/'));
+    const r = await run(main, argv, { workspace: ws, gh: fake.gh, sleep: async () => {} });
+    assert.equal(r.rc, 0, `${argv.join(' ')}: ${r.err}`);
+    assert.ok(fake.gh.calls.length > 0, 'a dry run reads GitHub');
+    assert.deepEqual(fake.gh.writes(), [], `${argv.join(' ')} wrote to GitHub`);
+    assert.equal(fake.state.readme, readmeText);
+    assert.deepEqual(fake.state.valueWrites, []);
+    assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, 'no file outside state/');
+  }
+});
+
+test('R240: set-next without --apply runs no write command, prints the commands it would run and writes only under <workspace>/state/', async () => {
+  const ws = workspace();
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'title.txt'), 'Goal three\n');
+  fs.writeFileSync(path.join(dir, 'refs.txt'), 'acme/app#1\nacme/lib#2\n');
+  const before = tree(ws).filter((f) => !f.startsWith('state/'));
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, ['--project', NEXT_PROJECT, '--title', 'title.txt', '--refs', 'refs.txt'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(Array.isArray(cli.calls));
+  assert.deepEqual(cli.calls.map((c) => c.args), [['--json', 'iteration', 'list', NEXT_PROJECT]]);
+  assert.deepEqual(cli.writes(), []);
+  assert.ok(r.out.includes('would run: class acme/lib#2 next\n'), r.out);
+  assert.ok(r.out.endsWith('dry run: nothing written (add --apply)\n'));
+  assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, 'no file outside state/');
+  assert.ok(tree(ws).includes(`state/groom-${DAY}/set-next-example-org-1.log`));
+});
+
+test('R240: set-next refuses a --dir outside <workspace>/state/ before any CLI call, and exits 64 with no --title', async () => {
+  const ws = workspace();
+  const outside = tmp();
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, ['--project', NEXT_PROJECT, '--title', 't.txt', '--refs', 'r.txt', '--dir', outside], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /^REFUSED: work folder /);
+  assert.deepEqual(cli.calls, []);
+  assert.deepEqual(tree(outside), []);
+  const usage = await run(setNext, ['--project', NEXT_PROJECT, '--refs', 'r.txt'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(usage.rc, 64);
+});
+
+test('R240: save, readme, readme-next and readme-promote refuse a --dir outside <workspace>/state/ before any GitHub call', async () => {
+  const outside = tmp();
+  for (const [main, argv] of WRITE_CASES) {
+    const { ws, fake } = writeInputs();
+    for (const flag of [[], ['--apply']]) {
+      const r = await run(main, [...argv, ...flag, '--dir', outside], { workspace: ws, gh: fake.gh });
+      assert.equal(r.rc, 1, argv.join(' '));
+      assert.match(r.err, /^REFUSED: work folder /);
+      assert.equal(fake.gh.calls.length, 0);
+    }
+  }
+  assert.deepEqual(tree(outside), []);
+});
+
+/** The three option and move cases: each reads a fake project and, without --apply, must write nothing to GitHub. */
+function optionsAndMoveCases() {
+  const ws = workspace('example-org/2');
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  fs.mkdirSync(dir, { recursive: true });
+  const blocks = [
+    { id: 'b1', name: 'B1 One', color: 'BLUE', goal: 'Reach one.', done: 'One is reached.' },
+    { id: 'b2', name: 'B2 Two', color: 'GREEN', goal: 'Reach two.', done: 'Two is reached.' },
+    { id: 'b3', name: 'B3 Three', color: 'RED', goal: 'Reach three.', done: 'Three is reached.' },
+  ];
+  fs.writeFileSync(path.join(dir, 'defs.json'), JSON.stringify({ [PROJECT]: { map: 'unused.json', blocks } }));
+  fs.writeFileSync(path.join(dir, 'move-defs.json'), JSON.stringify({ blocks: { 'B1 One': 'G1 One' } }));
+  const base = { today: DAY, field: 'single', owner: 'org' };
+  const from = fakeProject({ ...base, tag: 'F', options: [{ id: 'o1', name: 'B1 One' }, { id: 'o2', name: 'B2 Two' }, { id: 'o3', name: 'Standalone' }], items: [{ key: 'acme/app#1', optionId: 'o1' }] });
+  const to = fakeProject({ ...base, tag: 'T', options: [{ id: 'p1', name: 'G1 One' }, { id: 'p2', name: 'Standalone' }] });
+  to.state.issues['acme/app#1'] = { ...from.state.issues['acme/app#1'] };
+  const config = path.join(ws, 'config', 'repos.json');
+  const gh = twoProjects(from, to);
+  const cases = [
+    ['options add', options, ['--project', PROJECT, '--defs', 'defs.json'], { from, gh: from.gh }],
+    ['options retire', options, ['--project', PROJECT, '--retire', 'B2', '--note', 'Split.'], { from, gh: from.gh }],
+    ['move', move, ['--repo', 'acme/app', '--from', PROJECT, '--to', 'example-org/2', '--defs', 'move-defs.json', '--config', config], { from, gh }],
+  ];
+  return { ws, cases, to, from };
+}
+
+test('R240: options (add and retire) and move without --apply make no GitHub write and write only under <workspace>/state/', async () => {
+  const { ws, cases, from, to } = optionsAndMoveCases();
+  const before = tree(ws).filter((f) => !f.startsWith('state/'));
+  for (const [name, main, argv, { gh }] of cases) {
+    const r = await run(main, argv, { workspace: ws, gh, sleep: async () => {} });
+    assert.equal(r.rc, 0, `${name}: ${r.err}`);
+    assert.ok(r.out.includes('dry run'), `${name}: ${r.out}`);
+    assert.ok(gh.calls.length > 0, `${name} reads GitHub`);
+    assert.deepEqual(gh.writes(), [], `${name} wrote to GitHub`);
+    assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, `${name}: no file outside state/`);
+  }
+  assert.deepEqual(from.state.optionUpdates, []);
+  assert.deepEqual(from.state.deleted, []);
+  assert.equal(to.state.items.length, 0);
+});
+
+test('R240: options and move refuse a --dir outside <workspace>/state/ before any GitHub call', async () => {
+  const outside = tmp();
+  const { ws, cases } = optionsAndMoveCases();
+  for (const [name, main, argv, { gh }] of cases) {
+    for (const flag of [[], ['--apply']]) {
+      const r = await run(main, [...argv, ...flag, '--dir', outside], { workspace: ws, gh });
+      assert.equal(r.rc, 1, name);
+      assert.match(r.err, /^REFUSED: work folder /);
+      assert.equal(gh.calls.length, 0);
+    }
+  }
+  assert.deepEqual(tree(outside), []);
+});
+
+test('R240: --apply takes no value, so a flag after it is still read', async () => {
+  const { ws, fake } = writeInputs();
+  const r = await run(readmeNext, ['--apply', ...WRITE_CASES[2][1]], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.equal(fake.gh.writes().length, 1);
+  assert.ok(fake.state.readme.includes('**Next.** Goal.'));
 });

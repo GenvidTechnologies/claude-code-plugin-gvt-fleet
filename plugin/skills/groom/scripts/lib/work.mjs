@@ -30,6 +30,16 @@ export function workContext(opts, { workspace, cwd = process.cwd(), err = proces
 }
 
 export const projectSlug = (p) => p.replace('/', '-');
+
+/** `owner/N` as the {owner, number} that project-fields.mjs takes. A bad form is a usage failure (exitCode 64). */
+export function projectTarget(project) {
+  const m = /^([^/\s]+)\/(\d+)$/.exec(String(project));
+  if (!m) throw failure(`"${project}" is not a project in the form owner/N`, 64);
+  return { owner: m[1], number: Number(m[2]) };
+}
+
+/** A pause of `ms` milliseconds. The write scripts take `deps.sleep` so that a test does not wait. */
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export const shortRepo = (r) => r.split('/')[1];
 
 /** The text of `file` as JSON. A missing or bad file is a failure (exitCode 1) that names the file. */

@@ -25,9 +25,20 @@
 // Exit codes: 0 every pair wrapped (or a dry run with no STOP), 1 at least one STOP or a wrap result other
 // than wrapped, 64 usage.
 import { run } from '../../../cli/lib/proc.mjs';
-import { isEntry, parseArgs, resolveWorkspace, runCli as defaultRunCli } from '../../../cli/lib/skill-run.mjs';
+import {
+  isEntry,
+  parseArgs,
+  resolveWorkspace,
+  runCli as defaultRunCli,
+} from '../../../cli/lib/skill-run.mjs';
 import { wrapRerun } from './lib/coach-helpers.mjs';
-import { defaultClock, defaultGh, prView, squashMerge, waitForVerdict } from './lib/merge-steps.mjs';
+import {
+  defaultClock,
+  defaultGh,
+  prView,
+  squashMerge,
+  waitForVerdict,
+} from './lib/merge-steps.mjs';
 
 const USAGE = 'usage: node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]';
 const KEY = /^[^/\s#@]+\/[^/\s#@]+[#@]\S+$/;

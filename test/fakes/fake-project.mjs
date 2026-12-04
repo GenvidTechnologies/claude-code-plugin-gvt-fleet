@@ -43,18 +43,21 @@ const arg = (query, name) => {
 // literals), ReadItemValue (id), WriteReadme (projectId, readme), and AddProjectItem for addItem.
 export const OPTION_DESCRIPTION_LIMIT = 450;
 
-export function fakeProject({ today, field = true, iterations = [], items = [], issues = {}, pageSize = 100, tamper = null, crossOrg = false, extra = {}, owner = 'user', singleName = 'Road block', options = [], readme = null }) {
+// DeleteProjectItem (projectId, itemId) removes an item from the project and records its id in `state.deleted`.
+// `tag` is put into the project, field and item ids, so that two fakes in one test can be told apart by id.
+export function fakeProject({ today, field = true, iterations = [], items = [], issues = {}, pageSize = 100, tamper = null, crossOrg = false, extra = {}, owner = 'user', singleName = 'Road block', options = [], readme = null, tag = '' }) {
   let n = 0;
   const single = field === 'single';
   const state = {
-    projectId: 'PVT_fake',
+    projectId: `PVT_fake${tag}`,
     fieldId: field === true ? 'PVTIF_fake' : null,
     iterations: iterations.map((it) => ({ ...it })),
-    items: items.map((it) => ({ id: `PVTI_${++n}`, key: it.key, iterationId: it.iterationId ?? null, optionId: it.optionId ?? null })),
+    items: items.map((it) => ({ id: `PVTI${tag}_${++n}`, key: it.key, iterationId: it.iterationId ?? null, optionId: it.optionId ?? null })),
     issues: {},
     updates: [],
     ownerKind: owner === 'org' ? 'Organization' : 'User',
-    single: single ? { id: 'PVTSSF_fake', name: singleName, options: options.map((o) => ({ id: o.id ?? `opt_${++n}`, name: o.name, color: o.color ?? 'GRAY', description: o.description ?? '' })) } : null,
+    deleted: [],
+    single: single ? { id: `PVTSSF_fake${tag}`, name: singleName, options: options.map((o) => ({ id: o.id ?? `opt_${++n}`, name: o.name, color: o.color ?? 'GRAY', description: o.description ?? '' })) } : null,
     readme,
     optionUpdates: [],
     valueWrites: [],
@@ -139,7 +142,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     },
     CreateSingleSelect: (vars) => {
       if (tooLong(vars.options)) return { data: { createProjectV2Field: null }, errors: [{ ...unprocessable(REFUSAL).errors[0], path: ['createProjectV2Field'] }] };
-      state.single = { id: 'PVTSSF_fake', name: vars.name, options: applyOptions(vars.options) };
+      state.single = { id: `PVTSSF_fake${tag}`, name: vars.name, options: applyOptions(vars.options) };
       return ok({ createProjectV2Field: { projectV2Field: singleNode() } });
     },
     UpdateOptions: (vars) => {
@@ -261,10 +264,17 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
       // GitHub returns the existing item when the issue is already in the project.
       let item = state.items.find((it) => it.key === key);
       if (!item) {
-        item = { id: `PVTI_${++n}`, key, iterationId: null };
+        item = { id: `PVTI${tag}_${++n}`, key, iterationId: null };
         state.items.push(item);
       }
       return ok({ addProjectV2ItemById: { item: { id: item.id } } });
+    },
+    DeleteProjectItem: (vars) => {
+      const at = vars.projectId === state.projectId ? state.items.findIndex((it) => it.id === vars.itemId) : -1;
+      if (at < 0) return { data: { deleteProjectV2Item: null }, errors: [{ type: 'NOT_FOUND', path: ['deleteProjectV2Item'], message: `Could not resolve to a ProjectV2Item with the id '${vars.itemId}'` }] };
+      state.items.splice(at, 1);
+      state.deleted.push(vars.itemId);
+      return ok({ deleteProjectV2Item: { deletedItemId: vars.itemId } });
     },
     SetItemIteration: (vars, query) => {
       const item = state.items.find((it) => it.id === arg(query, 'itemId'));

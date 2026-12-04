@@ -248,6 +248,23 @@ export async function addItem(gh, projectId, contentId) {
   return id;
 }
 
+/**
+ * Remove an item from the project. The issue or pull request itself is not touched.
+ * Deleting an item that is already gone is a GitHub error, so a caller that retries reads the project first.
+ * @returns {Promise<string>} the id of the deleted item
+ */
+export async function removeItem(gh, projectId, itemId) {
+  const res = await gh.graphql(
+    'mutation DeleteProjectItem($projectId: ID!, $itemId: ID!) { deleteProjectV2Item(input: {projectId: $projectId, itemId: $itemId}) { deletedItemId } }',
+    { projectId, itemId },
+    { retry: false },
+  );
+  failIf(res, 'cannot remove the item from the project');
+  const id = res.data?.deleteProjectV2Item?.deletedItemId;
+  if (!id) throw new Error('cannot remove the item from the project: no deleted id in the reply');
+  return id;
+}
+
 const READ_README = `query ReadReadme($owner: String!, $number: Int!) {
   repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $number) { id readme } } }
 }`;

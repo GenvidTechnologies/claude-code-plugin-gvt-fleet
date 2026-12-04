@@ -9,7 +9,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isEntry, need, parseArgs } from '../../../cli/lib/skill-run.mjs';
-import { guarded, projectSlug, readDump, shortRepo, workContext } from './lib/work.mjs';
+import {
+  guarded,
+  projectSlug,
+  readDump,
+  shortRepo,
+  workContext,
+} from './lib/work.mjs';
 
 /** deps (all optional): { workspace, cwd, now, out, err }. Returns the exit code. */
 export async function main(argv, deps = {}) {

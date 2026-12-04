@@ -7,9 +7,19 @@
 // dispatches nothing. With --apply it writes the prompt file, then dispatches. --allow-self goes to
 // dispatch only when given, and only with the coach's yes.
 // Exit codes: 0 dispatched (or dry run), 1 the dispatch failed or was refused, 64 usage.
-import { isEntry, parseArgs, resolveWorkspace, runCli as defaultRunCli } from '../../../cli/lib/skill-run.mjs';
+import {
+  isEntry,
+  parseArgs,
+  resolveWorkspace,
+  runCli as defaultRunCli,
+} from '../../../cli/lib/skill-run.mjs';
 import { releasePrompt } from './lib/coach-helpers.mjs';
-import { dispatchTask, dispatchTaskArgs, promptFilePath, writePromptFile } from './lib/task-dispatch.mjs';
+import {
+  dispatchTask,
+  dispatchTaskArgs,
+  promptFilePath,
+  writePromptFile,
+} from './lib/task-dispatch.mjs';
 
 const USAGE = 'usage: node dispatch-release.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name> <vX.Y.Z> [notes ...]';
 const fwd = (p) => String(p).replace(/\\/g, '/');

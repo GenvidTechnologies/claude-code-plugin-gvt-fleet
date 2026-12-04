@@ -15,7 +15,15 @@
 import path from 'node:path';
 import { isEntry, need, parseArgs } from '../../../cli/lib/skill-run.mjs';
 import { mergeMaps } from './lib/groom.mjs';
-import { guarded, projectSlug, readDump, readJson, shortRepo, workContext, writeJson } from './lib/work.mjs';
+import {
+  guarded,
+  projectSlug,
+  readDump,
+  readJson,
+  shortRepo,
+  workContext,
+  writeJson,
+} from './lib/work.mjs';
 
 /** deps (all optional): { workspace, cwd, now, out, err }. Returns the exit code. */
 export async function main(argv, deps = {}) {

@@ -1,5 +1,6 @@
 // Squash-merge a pull request when its checks passed. For a pull request that the user named in this
-// conversation (a side pull request or another one); a worker's final pull request goes through wrap-merged.mjs.
+// conversation (a side pull request or another one); a worker's final pull request goes through wrap-merged.mjs,
+// except the final pull request of a release task, whose tag and marketplace step come after the merge.
 // Usage: node merge-when-green.mjs <owner/name> <pr> [--wait <min>] [--apply]
 // Without --apply it is a dry run: it reads the pull request and its checks, prints the verdict and what it
 // would do, and merges nothing. With --apply it merges with a squash only when every check passed or was

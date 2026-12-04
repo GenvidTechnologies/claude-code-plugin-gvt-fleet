@@ -5,6 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { finishTurnPrompt } from '../plugin/cli/lib/dispatch.mjs';
+import { CLI_PATH } from '../plugin/cli/lib/skill-run.mjs';
+import { main as dispatchRelease } from '../plugin/skills/coach/scripts/dispatch-release.mjs';
+import { main as dispatchTriage } from '../plugin/skills/coach/scripts/dispatch-triage.mjs';
 import { main as finishTurn } from '../plugin/skills/coach/scripts/finish-turn.mjs';
 import { main as mergeWhenGreen } from '../plugin/skills/coach/scripts/merge-when-green.mjs';
 import { main as releaseStatus } from '../plugin/skills/coach/scripts/release-status.mjs';
@@ -564,4 +567,133 @@ test('R235: wrap-merged lists the side branches of a worktree against their merg
   assert.equal(await wrapMerged(['acme/app#1', '9'], t.deps), 0);
   assert.ok(t.out.text().includes(`side branch side-a@${SHA2.slice(0, 8)}: merged PR #5 EQUAL`), t.out.text());
   assert.deepEqual(t.g.writes(), []);
+});
+
+function taskRun({ rc = 0, json = { status: 'created', key: 'acme/app@triage.20261201.1', shortId: 'ab12' } } = {}) {
+  const calls = [];
+  const writes = [];
+  const out = sink();
+  const err = sink();
+  return {
+    calls,
+    writes,
+    out,
+    err,
+    deps: {
+      workspace: WS,
+      out,
+      err,
+      fs: {
+        mkdirSync: (p) => writes.push({ op: 'mkdir', p }),
+        writeFileSync: (p, text) => writes.push({ op: 'write', p, text }),
+      },
+      runCli: async (args, o) => {
+        calls.push({ args, workspace: o.workspace });
+        return { rc, stdout: JSON.stringify(json), stderr: '', json };
+      },
+    },
+  };
+}
+
+const PROMPT_FILE = `${WS}/state/prompts/acme-app@triage.txt`.replace(/\//g, path.sep);
+
+test('R235: dispatch-triage without --apply prints the prompt and the command, and makes no dispatch call and writes no file', async () => {
+  const t = taskRun();
+  assert.equal(await dispatchTriage(['acme/app=4,5'], t.deps), 0);
+  assert.deepEqual(t.calls, []);
+  assert.deepEqual(t.writes, []);
+  assert.ok(t.out.text().includes('Triage the untriaged issues of acme/app: #4, #5.'), t.out.text());
+  assert.ok(t.out.text().includes('dispatch --task acme/app triage --prompt-file'), t.out.text());
+});
+
+test('R235: dispatch-triage --apply dispatches a task named triage with --prompt-file, and --allow-self only when given', async () => {
+  const t = taskRun();
+  assert.equal(await dispatchTriage(['acme/app=4', '--apply'], t.deps), 0);
+  assert.equal(t.calls.length, 1);
+  assert.equal(t.calls[0].workspace, WS);
+  assert.deepEqual(t.calls[0].args.slice(0, 5), ['--json', 'dispatch', '--task', 'acme/app', 'triage']);
+  assert.equal(t.calls[0].args[5], '--prompt-file');
+  assert.equal(t.calls[0].args[6], PROMPT_FILE);
+  assert.equal(t.calls[0].args.length, 7);
+  assert.ok(!t.calls[0].args.includes('--allow-self'));
+  assert.ok(t.out.text().includes('created'), t.out.text());
+
+  const s = taskRun();
+  assert.equal(await dispatchTriage(['--apply', '--allow-self', 'acme/app=4'], s.deps), 0);
+  assert.deepEqual(s.calls[0].args.slice(0, 5), ['--json', 'dispatch', '--task', '--allow-self', 'acme/app']);
+  assert.equal(s.calls[0].args.filter((a) => a === '--allow-self').length, 1);
+});
+
+test('R235: dispatch-triage exits 64 with no call for two repositories or a bad item, and 1 for a refused dispatch', async () => {
+  for (const argv of [[], ['acme/app=1', 'acme/web=2'], ['acme/app'], ['acme/app=x'], ['acme/app=1,'], ['acme/app=0']]) {
+    const t = taskRun();
+    assert.equal(await dispatchTriage([...argv, '--apply'], t.deps), 64, JSON.stringify(argv));
+    assert.deepEqual(t.calls, []);
+    assert.deepEqual(t.writes, []);
+  }
+  const r = taskRun({ rc: 1, json: { status: 'refused', step: 'self-repo', reason: 'workspace repository' } });
+  assert.equal(await dispatchTriage(['acme/app=1', '--apply'], r.deps), 1);
+});
+
+test('R235: dispatch-triage prompt holds the absolute road-block command of the installed CLI and goes to state/prompts', async () => {
+  const t = taskRun();
+  assert.equal(await dispatchTriage(['acme/app=4,5', '--apply'], t.deps), 0);
+  const w = t.writes.find((x) => x.op === 'write');
+  assert.equal(w.p, PROMPT_FILE);
+  const cmd = `node "${CLI_PATH.replace(/\\/g, '/')}" --workspace "${WS}" road-block <issue ref> <option>`;
+  assert.ok(w.text.includes(cmd), w.text);
+  assert.ok(path.isAbsolute(CLI_PATH));
+  assert.ok(w.text.includes('Triage the untriaged issues of acme/app: #4, #5.'));
+});
+
+test('R235: dispatch-triage writes its prompt file under the workspace state folder and nowhere else', async () => {
+  const ws = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'gvt-r235-'));
+  try {
+    const t = taskRun();
+    t.deps.workspace = ws;
+    delete t.deps.fs;
+    assert.equal(await dispatchTriage(['acme/app=4', '--apply'], t.deps), 0);
+    const all = [];
+    const walk = (d) => {
+      for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+        if (e.isDirectory()) walk(path.join(d, e.name));
+        else all.push(path.relative(ws, path.join(d, e.name)).replace(/\\/g, '/'));
+      }
+    };
+    walk(ws);
+    assert.deepEqual(all, ['state/prompts/acme-app@triage.txt']);
+    assert.ok(fs.readFileSync(path.join(ws, 'state', 'prompts', 'acme-app@triage.txt'), 'utf8').includes('#4'));
+  } finally {
+    fs.rmSync(ws, { recursive: true, force: true });
+  }
+});
+
+test('R235: dispatch-release without --apply prints the prompt and the command, and makes no dispatch call and writes no file', async () => {
+  const t = taskRun();
+  assert.equal(await dispatchRelease(['acme/app', 'v1.2.3', 'two', 'fixes merged.'], t.deps), 0);
+  assert.deepEqual(t.calls, []);
+  assert.deepEqual(t.writes, []);
+  assert.ok(t.out.text().includes('The last tag is v1.2.3; two fixes merged.'), t.out.text());
+  assert.ok(t.out.text().includes('dispatch --task acme/app release --prompt-file'), t.out.text());
+});
+
+test('R235: dispatch-release --apply dispatches a task named release with --prompt-file, and --allow-self only when given', async () => {
+  const t = taskRun();
+  assert.equal(await dispatchRelease(['acme/app', 'v1.2.3', '--apply'], t.deps), 0);
+  assert.deepEqual(t.calls[0].args.slice(0, 5), ['--json', 'dispatch', '--task', 'acme/app', 'release']);
+  assert.equal(t.calls[0].args[5], '--prompt-file');
+  assert.ok(!t.calls[0].args.includes('--allow-self'));
+  assert.equal(t.writes.find((x) => x.op === 'write').p, PROMPT_FILE.replace('@triage', '@release'));
+  const s = taskRun();
+  assert.equal(await dispatchRelease(['--allow-self', 'acme/app', 'v1.2.3', '--apply'], s.deps), 0);
+  assert.equal(s.calls[0].args[3], '--allow-self');
+});
+
+test('R235: dispatch-release exits 64 with no call for a missing repository or a tag that is not vX.Y.Z', async () => {
+  for (const argv of [[], ['acme/app'], ['acme/app', '1.2.3'], ['acme', 'v1.2.3'], ['acme/app', 'v1.2']]) {
+    const t = taskRun();
+    assert.equal(await dispatchRelease([...argv, '--apply'], t.deps), 64, JSON.stringify(argv));
+    assert.deepEqual(t.calls, []);
+    assert.deepEqual(t.writes, []);
+  }
 });

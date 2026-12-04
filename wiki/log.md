@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-04
+
+* **Update**: `wiki/coordinator/classes.md`, `wiki/coordinator.md`, `wiki/issue-triage.md` (#48). `coordinator.md` lists `road-block` among the commands that refuse a task id and those that talk to GitHub. `classes.md` gets a section for the new `road-block` command: usage, the dry run and `--apply`, the result keys and the exit codes. The "Set road block" recipe of the triage contract runs that command, with a dry run as the preview, in place of the workspace script. No `raw/` capture drove this run: the source is issue #48.
+
 ## 2026-12-02
 
 * **Creation**: `wiki/gastown-comparison.md`, listed in `wiki/index.md` under Design. It compares gvt-fleet with Gas Town (`gastownhall/gastown` at commit `94cc822`) on roles, the life of a unit of work, coordination, state, planning, learning loops, scale and cost, and records the Gas Town ideas that the maintainer set aside, the ones gvt-fleet should not adopt, and gvt-fleet's purpose: short feedback loops for learning and continuous improvement, for agents and users. No `raw/` capture drove this run: the sources are Gas Town's public repository and the public writing cited in the page's `sources`, and the maintainer's review of the draft.

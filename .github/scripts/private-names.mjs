@@ -3,8 +3,8 @@
 //
 // Usage: node .github/scripts/private-names.mjs [--root <dir>] [<path>...]
 //
-// Scans the files that git tracks under each <path> (default: plugin/cli/bin
-// plugin/cli/lib test),
+// Scans the files that git tracks under each <path> (default: plugin/cli/bin,
+// plugin/cli/lib, plugin/skills and test),
 // relative to --root (default: the current folder). Prints one line per match
 // as <file>:<line>: <rule>. Exit 0 when nothing matches, 1 on a match, and 2
 // when the scan cannot run or lists no file (a scan of nothing is not a pass).
@@ -45,7 +45,7 @@ for (let i = 0; i < argv.length; i++) {
     paths.push(argv[i]);
   }
 }
-if (paths.length === 0) paths.push('plugin/cli/bin', 'plugin/cli/lib', 'test');
+if (paths.length === 0) paths.push('plugin/cli/bin', 'plugin/cli/lib', 'plugin/skills', 'test');
 
 const ls = spawnSync(resolveExe('git'), ['ls-files', '-z', '--', ...paths], {
   cwd: root,

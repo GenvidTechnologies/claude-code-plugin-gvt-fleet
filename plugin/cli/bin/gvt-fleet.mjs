@@ -21,6 +21,7 @@ import {
   heartbeatCommand,
   readyCommand,
   releaseCommand,
+  roadBlockCommand,
   statusCommand,
   syncCommand,
   watchCommand,
@@ -127,6 +128,7 @@ const IMPLEMENTED = {
   'branch set': branchSetCommand,
   claim: claimCommand,
   class: classCommand,
+  'road-block': roadBlockCommand,
   'iteration list': iterationListCommand,
   'iteration plan': iterationPlanCommand,
   'iteration promote': iterationPromoteCommand,
@@ -152,6 +154,7 @@ const COMMANDS = [
   ['why', 'explain why an issue is or is not ready'],
   ['claim', 'claim an issue'],
   ['class', 'set the class of an issue: now, next or later'],
+  ['road-block', 'set the Road block option of an issue in its project'],
   ['iteration list', 'list the iterations of each project, with Now and Next'],
   ['iteration plan', 'add an iteration with a goal after the last one'],
   ['iteration promote', 'start the next iteration: Next becomes Now'],
@@ -223,6 +226,17 @@ const HELP = {
     ],
     description:
       'Sets the class of an open issue through the Iteration field of its repo\'s project (the project key of the config entry): now puts its item in the Now iteration, next in the Next iteration, and later clears its Iteration value. Now is the iteration that iteration promote recorded, or with no record the one that holds today; Next is the first iteration after Now. An item in a planned or completed iteration is Later already, and later leaves it there (noop). It reads the field and the issue\'s item from GitHub (from the project\'s items of the repo when the issue lists none, as for a project of another organization), adds the issue to the project when it is not in it (not for later), writes the value and reads it back by the item\'s id. When the readback agrees and sync has read the project, it writes the value and the iterations to the cache, so ready shows the change without a sync. An issue that already has the class prints noop and makes no GitHub write. It does not open the claims database, and the class is not a ready reason. It refuses and exits 1 for a closed issue, for a project with no Iteration field, and for now or next when the project has no current or no next iteration (see iteration plan). A GitHub error or a readback that disagrees also exits 1 and leaves the cache unchanged, and so does a state/now-pointers.json that cannot be read, with no write. The class labels class:now and class:next are no longer written or read. With --json it prints {key, status, class, previous, project, iteration, addedToProject, cached}, plus reason for refused and failed. status is changed, noop, refused or failed; previous is the class before the change; iteration is {id, title} of the iteration it was put in, or null for later; addedToProject says whether the issue was added to the project; cached is false when the cache was not written. An unknown class, a ref it cannot read, a task id (owner/name@slug.YYYYMMDD.n; it is a task, not an issue reference) or the wrong number of arguments exits 64.',
+  },
+  'road-block': {
+    exit2: 'invalid configuration, or a repo with no project in the config',
+    usage: 'gvt-fleet road-block <ref> <option> [--apply]',
+    args: [
+      ['<ref>', 'The issue, as owner/name#N or short#N.'],
+      ['<option>', 'An option of the project\'s Road block field: its full name, or its first word (such as G13, or Standalone).'],
+      ['--apply', 'Write the value. Without it the command is a dry run.'],
+    ],
+    description:
+      'Sets the Road block option of an open issue in its repo\'s project (the project key of the config entry). The option is matched by its full name first, then by its first word when that names one option only; an unknown or ambiguous option is refused, and the refusal lists the candidates. Without --apply it is a dry run: it reads the field and the issue\'s item, lists the options, and says whether it would add the issue to the project and whether it would write; it writes nothing. With --apply it adds the issue to the project when it is not in it, writes the value only when it differs from the one the item holds, and reads the value back by the item\'s id. An issue that already holds the option prints noop and makes no GitHub write. It does not write the cache and does not open the claims database. It refuses and exits 1 for a closed issue, for a project with no Road block field, and for an unknown or ambiguous option; a GitHub error or a readback that disagrees exits 1 too. With --json it prints {key, status, option, previous, addedToProject, project, reason, options, wouldAdd, wouldWrite}. status is changed, noop, dry-run, refused or failed; option is the full name of the matched option, or null; previous is the value held before, or null; addedToProject is true only when the issue was added; reason is set for refused and failed; options (the names of the field\'s options) and wouldAdd and wouldWrite are set on a dry run, and options also on a refusal for an unknown or ambiguous option. A ref it cannot read, a task id (owner/name@slug.YYYYMMDD.n; it is a task, not an issue reference), another flag or the wrong number of arguments exits 64.',
   },
   'iteration list': {
     usage: 'gvt-fleet iteration list [<owner/number>]',

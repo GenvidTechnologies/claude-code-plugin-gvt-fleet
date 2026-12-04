@@ -67,7 +67,7 @@ The copy of the CLI that the `gvt-fleet` plugin ships has no `config/` beside it
 
 An issue reference `<ref>` is `owner/name#N` or `short#N`. The short name is the part of the repo name after the `/`. The repo must be in the config.
 
-A task id `<task id>` names a task: a worker in a managed repository with no issue. It is `owner/name@<slug>.<YYYYMMDD>.<n>` (for example `acme/app@triage.20261108.1`) or, with the short name, `short@<slug>.<YYYYMMDD>.<n>` (`app@triage.20261108.1`). The task form of `dispatch` starts a task. Its lease is in `state/claims.db` only: a task has no label and no assignee on GitHub. Only `release`, `heartbeat`, `worktree create`, `worktree remove`, `worktree finish` and `wrap` take a task id. `claim`, `why` and `class` refuse one with exit 64.
+A task id `<task id>` names a task: a worker in a managed repository with no issue. It is `owner/name@<slug>.<YYYYMMDD>.<n>` (for example `acme/app@triage.20261108.1`) or, with the short name, `short@<slug>.<YYYYMMDD>.<n>` (`app@triage.20261108.1`). The task form of `dispatch` starts a task. Its lease is in `state/claims.db` only: a task has no label and no assignee on GitHub. Only `release`, `heartbeat`, `worktree create`, `worktree remove`, `worktree finish` and `wrap` take a task id. `claim`, `why`, `class` and `road-block` refuse one with exit 64.
 
 ### Exit codes
 
@@ -248,5 +248,5 @@ The backup was taken before the first write, so the copy loses every change made
 - Never run these commands against one of the user's own checkouts outside the workspace. The coordinator works only in its own base clones under `repos/` and their worktrees.
 - `trust` writes entries only for folders below the workspace root.
 - `~/.claude/settings.json`, `~/.claude.json`, `config/branches.json` and a base clone's `.git/info/exclude` are written to a temporary file and renamed onto the real path. A symbolic link is followed, so the link stays a link and its target gets the change. A link to a missing file makes the write fail (exit 1). A hard link is not detected: the rename gives the path a new file, and the other names keep the old content. The rate-limit snapshot under `state/` is written the same way but does not follow a link.
-- `claim`, `class`, `release`, `expire`, `dispatch` and `sync` talk to GitHub. `sync` only reads. The other five write labels (and, for `claim`, `release`, `expire` and `dispatch`, assignees) on issues. `status` makes no GitHub call.
+- `claim`, `class`, `road-block`, `release`, `expire`, `dispatch` and `sync` talk to GitHub. `sync` only reads. `road-block` writes a project item and its `Road block` value, and only with `--apply`. The other five write labels (and, for `claim`, `release`, `expire` and `dispatch`, assignees) on issues. `status` makes no GitHub call.
 - Remote branches are never deleted by the tool.

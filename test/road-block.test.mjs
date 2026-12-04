@@ -1,8 +1,12 @@
 process.env.GVT_FLEET_FAKE_ONLY = '1';
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { matchOption, setRoadBlock, ROAD_BLOCK_FIELD } from '../plugin/cli/lib/road-block.mjs';
+import { roadBlockCommand } from '../plugin/cli/lib/commands.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { makeTempDir } from './helpers/git-sandbox.mjs';
 
 const OPTIONS = [
   { id: 'o1', name: 'G1 First goal' },
@@ -110,6 +114,52 @@ test('R231: a closed issue, an unknown option and a project with no Road block f
   const none = await setRoadBlock(b.gh, { key: 'acme/app#12', project: P, option: 'G13', apply: true });
   assert.equal(none.status, 'refused');
   assert.match(none.reason, /no field "Road block"/);
+});
+
+function commandSandbox(t, { entry = { project: 'example-org/1' } } = {}) {
+  const dir = makeTempDir(t, 'gvt-fleet-road-block-');
+  const configFile = path.join(dir, 'repos.json');
+  fs.writeFileSync(configFile, JSON.stringify({ version: 1, repos: [{ repo: 'acme/app', ...entry }] }));
+  const f = fake();
+  const out = [];
+  const err = [];
+  const events = [];
+  const ctx = { json: true, configFile, stateDir: path.join(dir, 'state'), gh: f.gh, clock: { now: () => new Date('2026-12-04T00:00:00Z'), sleep: async () => {} }, log: { append: (e) => events.push(e) }, out: (x) => out.push(x), err: (x) => err.push(x) };
+  return { ctx, out, err, events, f };
+}
+
+test('R231: the road-block command prints a dry run as JSON, exits 0, logs the event and writes nothing', async (t) => {
+  const s = commandSandbox(t);
+  assert.equal(await roadBlockCommand(s.ctx, ['acme/app#12', 'G13']), 0, s.err.join('\n'));
+  const r = JSON.parse(s.out.at(-1));
+  assert.equal(r.status, 'dry-run');
+  assert.equal(r.option, 'G13 Git workflow skills');
+  assert.deepEqual(s.f.state.valueWrites, []);
+  assert.deepEqual(s.events.map((e) => [e.event, e.key, e.status, e.option, e.previous, e.addedToProject]), [
+    ['road-block', 'acme/app#12', 'dry-run', 'G13 Git workflow skills', 'G1 First goal', false],
+  ]);
+});
+
+test('R231: the road-block command with --apply writes the value, and exits 1 for a refusal', async (t) => {
+  const s = commandSandbox(t);
+  assert.equal(await roadBlockCommand(s.ctx, ['acme/app#12', 'G13', '--apply']), 0, s.err.join('\n'));
+  assert.equal(JSON.parse(s.out.at(-1)).status, 'changed');
+  assert.equal(s.f.itemOf('acme/app#12').optionId, 'o13');
+  const bad = commandSandbox(t);
+  assert.equal(await roadBlockCommand(bad.ctx, ['acme/app#12', 'G99', '--apply']), 1);
+  assert.match(bad.err.join('\n'), /refused: no option "G99"/);
+  assert.deepEqual(bad.f.state.valueWrites, []);
+});
+
+test('R231: the road-block command exits 64 for a usage error, and 2 for a repo with no project', async (t) => {
+  const s = commandSandbox(t);
+  assert.equal(await roadBlockCommand(s.ctx, ['acme/app#12']), 64);
+  assert.equal(await roadBlockCommand(s.ctx, ['acme/app#12', 'G13', '--force']), 64);
+  assert.equal(await roadBlockCommand(s.ctx, ['not-a-ref', 'G13']), 64);
+  assert.equal(await roadBlockCommand(s.ctx, ['other/repo#1', 'G13']), 64);
+  const none = commandSandbox(t, { entry: {} });
+  assert.equal(await roadBlockCommand(none.ctx, ['acme/app#12', 'G13']), 2);
+  assert.deepEqual(none.f.state.valueWrites, []);
 });
 
 test('R231: a readback that holds another value is a failure', async () => {

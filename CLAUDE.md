@@ -4,7 +4,7 @@ Guidance for Claude Code when working in this repository.
 
 ## Purpose
 
-This repository is the **`gvt-fleet` plugin** for Claude Code. It ships one skill, `/gvt-fleet:coach`, the coach's entry point for the gvt-fleet multi-repo coordinator. The skill runs only in a session started at the root of a gvt-fleet workspace. It runs the CLI that the plugin ships, `plugin/cli/bin/gvt-fleet.mjs`, with `--workspace` set to that folder (#58). It depends on the `gvt-dev` plugin. The plugin is published through the `claude-code-gvt-marketplace` catalog (marketplace name `gvt-plugins`).
+This repository is the **`gvt-fleet` plugin** for Claude Code. It ships two skills: `/gvt-fleet:coach`, the coach's entry point for the gvt-fleet multi-repo coordinator, and `/gvt-fleet:groom`, which grooms the open issues of the workspace's GitHub projects. Each skill runs only in a session started at the root of a gvt-fleet workspace. They run the CLI that the plugin ships, `plugin/cli/bin/gvt-fleet.mjs`, with `--workspace` set to that folder (#58). It depends on the `gvt-dev` plugin. The plugin is published through the `claude-code-gvt-marketplace` catalog (marketplace name `gvt-plugins`).
 
 This repository also holds the source of the gvt-fleet CLI, its tests, its CI and its command reference, imported from the workspace repository at the tag `cli-source-moved` (#82, decision record 0023). The plugin ships the CLI from `plugin/cli/` and its session hooks from `plugin/hooks/hooks.json`. The rules for changing the CLI start at "Developing the CLI" below.
 
@@ -13,7 +13,8 @@ This repository also holds the source of the gvt-fleet CLI, its tests, its CI an
 | Path | Content |
 |---|---|
 | `plugin/.claude-plugin/plugin.json` | Plugin manifest. Its `version` is the plugin version. |
-| `plugin/skills/<name>/SKILL.md` | One directory per skill. |
+| `plugin/skills/<name>/SKILL.md` | One directory per skill: `coach` and `groom`. |
+| `plugin/skills/<name>/scripts/` | The skill's scripts. Each exports `main(argv, deps)` and runs only when it is the entry file. Helpers that the scripts of one skill share are in `plugin/skills/<name>/scripts/lib/`. Code that the scripts share with the CLI is in `plugin/cli/lib/` (for example `skill-run.mjs` and `project-fields.mjs`). |
 | `plugin/CHANGELOG.md` | Versioned consumer surface. |
 | `plugin/cli/bin/`, `plugin/cli/lib/` | The gvt-fleet CLI: `gvt-fleet.mjs`, the session hook `gvt-fleet-hook.mjs` and the status line `gvt-fleet-statusline.mjs`, and their modules. All files are `.mjs`. Ships with the plugin. |
 | `plugin/hooks/hooks.json` | The plugin's session hooks, one group per event, each running `cli/bin/gvt-fleet-hook.mjs`. Committed; `R216` keeps it equal to `pluginHooksJson` of `plugin/cli/lib/user-settings.mjs`. |

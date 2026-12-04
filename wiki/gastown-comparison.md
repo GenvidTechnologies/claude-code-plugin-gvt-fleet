@@ -210,7 +210,7 @@ Gas Town plans by decomposition. MEOW ("Molecular Expression of Work") breaks go
 gvt-fleet plans by goal and by the coach's choice:
 
 - **Classes.** Each open issue is Now, Next or Later, from the Iteration field of the repository's GitHub project. An iteration's title is its goal. Now lasts until `iteration promote` ends it, not until a date ([classes](coordinator/classes.md)).
-- **Road blocks.** A larger goal than one iteration, "with a 'done when'". Triage proposes one for each issue, and the coach approves it ([triage contract](issue-triage.md#road-block)). The fleet workspace grooms them with its own skill.
+- **Road blocks.** A larger goal than one iteration, "with a 'done when'". Triage proposes one for each issue, and the coach approves it ([triage contract](issue-triage.md#road-block)). The `/gvt-fleet:groom` skill of this plugin grooms them.
 - **The class is not readiness.** `claim` and `dispatch` ignore it. The overview shows the Now issues first, and the coach picks.
 
 **Inference:** Gas Town drains a dependency graph as fast as the engine allows. gvt-fleet keeps a short list of goals and lets the person choose each issue against them.

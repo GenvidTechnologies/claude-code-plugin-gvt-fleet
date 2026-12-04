@@ -32,6 +32,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [0028. Keep the usage-limit snapshot in the plugin data folder](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - In plugin mode the status line names no workspace and records the Claude usage limits in the plugin data folder, which every fleet on the machine reads.
 * [0029. Find the other fleets through a registry in the plugin data folder](decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - check-config records its workspace in workspaces.json of the plugin data folder and warns about each repository that another registered workspace also lists.
 * [0030. The coach skill merges final pull requests and sends finish turns on the user's word](decisions/0030-the-coach-skill-merges-final-pull-requests-and-sends-finish-turns.md) - The coach skill merges a pull request only on the user's word, at most one final pull request per repository per run, and sends the finish turn to one worker per repository at a time.
+* [0031. Ship the workspace's wrap and grooming helpers as plugin skill scripts](decisions/0031-ship-the-workspaces-wrap-and-grooming-helpers-as-plugin-skill-scripts.md) - The plugin ships the fleet workspace's wrap helpers as modes of the coach skill and its grooming skill as /gvt-fleet:groom, with scripts beside the CLI, one GitHub client that sends queries on stdin and retries, and a road-block command.
 
 ## Schema
 

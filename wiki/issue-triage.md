@@ -79,8 +79,8 @@ Each open issue has a road block: the value of the single-select `Road block`
 field of the `gvt-plugins` project. A road block is a larger goal of the
 project, bigger than one iteration, with a "done when". The project README
 lists them. `Standalone` marks a bug or small improvement that serves no larger
-goal. The gvt-fleet workspace groups the issues into road blocks with its
-`groom-road-blocks` skill, and a new issue gets its road block at triage.
+goal. The `/gvt-fleet:groom` skill of this plugin groups the issues into road
+blocks, and a new issue gets its road block at triage.
 
 Propose a road block for each triaged issue that stays open, from the options
 of the field. Set it only with the coach's approval, through the recipe "Set
@@ -104,7 +104,7 @@ G20 names two fleets on one machine (#2), #2 had closed, and the coach chose
 G20 over `Standalone`.
 
 When the issue already has a road block, report it, and propose a change only
-when it is wrong. The `groom-road-blocks` skill of the workspace can set the
+when it is wrong. The `/gvt-fleet:groom` skill can set the
 road block before it starts a triage of the issue.
 
 "Set road block" adds the issue to the project when it is not in it. The new

@@ -52,6 +52,109 @@ export function finishTurnBlocker({ key, workers, prs, defaultBranch = 'main' })
 }
 
 /**
+ * The state of a pull request's checks, from the rows of `gh pr checks <n> --json name,bucket`. A
+ * bucket is pass, fail, pending, skipping or cancel. Returns one of:
+ *   'none'     no row (a check can start late, so wait)
+ *   'fail'     at least one check failed or was cancelled
+ *   'pending'  at least one check still runs, and none failed
+ *   'skipped'  every check was skipped
+ *   'pass'     every check passed, or passed or was skipped
+ * A merge is allowed only on 'pass' or 'skipped' (rule 15 of the coach skill).
+ */
+export function checksVerdict(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return 'none';
+  const buckets = rows.map((r) => r?.bucket);
+  if (buckets.some((b) => b === 'fail' || b === 'cancel')) return 'fail';
+  if (buckets.some((b) => b !== 'pass' && b !== 'skipping')) return 'pending';
+  if (buckets.every((b) => b === 'skipping')) return 'skipped';
+  return 'pass';
+}
+
+// Is the stderr of a failed gh call a transient GitHub failure that a retry can pass? These are
+// GitHub's GraphQL "something went wrong" error, HTTP 502 or 504, and a bad gateway or gateway timeout.
+const TRANSIENT_GH_TEXT = /something went wrong while executing your query|HTTP 50[24]\b|Bad Gateway|Gateway Time-?out/i;
+export function isTransientGhError(text) {
+  return TRANSIENT_GH_TEXT.test(String(text ?? ''));
+}
+
+/**
+ * Should `gvt-fleet wrap` run once more? `j` is the parsed result of `gvt-fleet wrap`. Returns the
+ * reason as a string, or null for no rerun:
+ *   'half-removed'   status is half-removed and no holder is listed (a plain rerun usually passes)
+ *   'claim-failure'  status is failed only at the claim step, with a truncated JSON read
+ *                    ("unexpected end of JSON input"), after the worktree was removed or gone, the
+ *                    branch deleted or gone, and the proof neither refused nor not run
+ */
+export function wrapRerun(j) {
+  if (!j || typeof j !== 'object') return null;
+  if (j.status === 'half-removed' && (!Array.isArray(j.holders) || j.holders.length === 0)) return 'half-removed';
+  if (j.status !== 'failed' || !j.steps || j.steps.claim !== 'failed') return null;
+  if (!/unexpected end of JSON input/i.test(String(j.reason ?? ''))) return null;
+  const { proof, worktree, branch } = j.steps;
+  if (['removed', 'gone'].includes(worktree) && ['deleted', 'gone'].includes(branch) && !['refused', 'not-run'].includes(proof)) {
+    return 'claim-failure';
+  }
+  return null;
+}
+
+const REPO = /^[^/\s]+\/[^/\s]+$/;
+
+/**
+ * The prompt of a triage task for one repository. It goes to the worker through --prompt-file, so it
+ * needs no shell quoting.
+ *   repo             owner/name
+ *   issues           the issue numbers to triage (positive whole numbers)
+ *   roadBlockCommand the installed coordinator's command up to the subcommand, for example
+ *                    node "<absolute path of gvt-fleet.mjs>" --workspace "<workspace>" road-block
+ *                    The worker adds the issue reference and the option.
+ */
+export function triagePrompt({ repo, issues, roadBlockCommand }) {
+  if (!REPO.test(repo || '')) throw new Error('triagePrompt: repo must be owner/name');
+  if (!Array.isArray(issues) || issues.length === 0 || issues.some((n) => !Number.isInteger(n) || n < 1)) {
+    throw new Error('triagePrompt: issues must be a non-empty list of issue numbers');
+  }
+  if (typeof roadBlockCommand !== 'string' || roadBlockCommand.trim() === '') {
+    throw new Error('triagePrompt: roadBlockCommand is required');
+  }
+  const list = issues.map((n) => `#${n}`).join(', ');
+  return [
+    `Triage the untriaged issues of ${repo}: ${list}.`,
+    `Run gvt-dev:triage-issues in interactive mode over exactly these issues, and pass --repo ${repo} to every gh command, the analyst subagent included.`,
+    'Give each issue its labels, its road block in the GitHub project, and the triaged label once it is ready to be worked on.',
+    `Set the road block with the installed coordinator: ${roadBlockCommand} <issue ref> <option>, where the issue ref is ${repo}#<number> and the option is the full name of a road block option, the first word of its name, or Standalone. Run it without --apply to read the options and the current value, and add --apply only after the user approved that write.`,
+    'Check each claim an issue makes against the code and the issues it cites, and propose corrections in the open.',
+    'Show the user every proposed change and wait for approval before each write; read every write back.',
+    'If the triage needs a file change in this repository, make it on a side branch cut from your worktree branch, with a pull request into your worktree branch and no closing keyword. Before your first side pull request, push your worktree branch to origin (git push -u origin HEAD).',
+    'Never merge a side pull request yourself: tell the coach its number and wait. The user merges it into your worktree branch, and that merge is the approval. After each merge, pull your worktree branch (git pull --ff-only) before you cut the next side branch.',
+    'When the triage writes are done, run gvt-dev:run-retro: put each proposal to the user and wait for the answers, and commit the approved file changes on one more side branch with a pull request into your worktree branch. After the user merges it, open the final pull request from the worktree branch into main. Do not merge the final pull request: the coach merges it.',
+    'End with the worktree branch checked out, fast-forwarded to origin, with no changes, and tell the coach the final pull request number, or that no retro change was approved.',
+  ].join(' ');
+}
+
+/**
+ * The prompt of a plugin release task. `version` (also accepted as `lastTag`) is the last release tag
+ * vX.Y.Z; `notes` says what main holds after it. The prompt ends the notes with a period, so one period
+ * at the end of `notes` is dropped.
+ */
+export function releasePrompt({ repo, version, lastTag, notes: rawNotes }) {
+  const tag = version ?? lastTag;
+  if (!REPO.test(repo || '')) throw new Error('releasePrompt: repo must be owner/name');
+  if (!/^v\d+\.\d+\.\d+$/.test(tag || '')) throw new Error('releasePrompt: version must be vX.Y.Z');
+  const notes = String(rawNotes ?? '').trim().replace(/\.$/, '');
+  const plugin = repo.split('/')[1].replace(/^claude-code-plugin-/, '');
+  return [
+    `Prepare the next release of the ${plugin} plugin (${repo}). The last tag is ${tag}${notes ? `; ${notes}` : ''}.`,
+    'Run gvt-dev:release-plugin. Propose the version (with the reason from the CHANGELOG entries) and wait for the answer of the user.',
+    'Make the version bump and the CHANGELOG move on a side branch cut from your worktree branch, with a pull request into your worktree branch. Before your first side pull request, push your worktree branch to origin (git push -u origin HEAD).',
+    'Never merge a side pull request yourself: tell the coach its number and wait. The user merges it into your worktree branch, and that merge is the approval. After each merge, pull your worktree branch (git pull --ff-only).',
+    'Then run gvt-dev:run-retro: put each proposal to the user and wait for the answers, and commit the approved file changes on one more side branch with a pull request into your worktree branch.',
+    'After the user merges it, open the final pull request from the worktree branch into main, and do not merge it: the coach merges it and tells you the merge commit.',
+    'Only then push the annotated tag on that merge commit and bump the marketplace source.ref, each after a yes of the user in this session, and read both back.',
+    'End with the worktree branch checked out, fast-forwarded to origin, with no changes, and tell the coach the final pull request number, and later that the tag and the marketplace ref are read back.',
+  ].join(' ');
+}
+
+/**
  * The last n assistant messages of a session transcript (its .jsonl text), oldest first. Each is
  * { timestamp, kind, text }: kind "text" for an assistant text block, "ask" for an AskUserQuestion
  * call, whose text is the JSON of its input. A line that is not JSON is skipped: a transcript that is

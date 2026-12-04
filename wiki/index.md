@@ -31,6 +31,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [0027. The coordinator owns the dispatch prompt](decisions/0027-the-coordinator-owns-the-dispatch-prompt.md) - The integration-branch prompt moves from the coach skill into gvt-fleet dispatch as its default, the linked-group sentences become dispatch flags, and free text reaches the CLI and gh through files.
 * [0028. Keep the usage-limit snapshot in the plugin data folder](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - In plugin mode the status line names no workspace and records the Claude usage limits in the plugin data folder, which every fleet on the machine reads.
 * [0029. Find the other fleets through a registry in the plugin data folder](decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - check-config records its workspace in workspaces.json of the plugin data folder and warns about each repository that another registered workspace also lists.
+* [0030. The coach skill merges final pull requests and sends finish turns on the user's word](decisions/0030-the-coach-skill-merges-final-pull-requests-and-sends-finish-turns.md) - The coach skill merges a pull request only on the user's word, at most one final pull request per repository per run, and sends the finish turn to one worker per repository at a time.
 
 ## Schema
 

@@ -4,7 +4,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { findTranscripts, lastMessages } from '../plugin/skills/coach/scripts/lib/coach-helpers.mjs';
+import {
+  checksVerdict,
+  findTranscripts,
+  isTransientGhError,
+  lastMessages,
+  wrapRerun,
+} from '../plugin/skills/coach/scripts/lib/coach-helpers.mjs';
 
 const SID = '0123abcd-1111-2222-3333-444455556666';
 
@@ -59,4 +65,61 @@ test('R234: findTranscripts reads the injected home, matches a short id, and ret
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+const rows = (...buckets) => buckets.map((bucket, i) => ({ name: `c${i}`, bucket }));
+
+test('R234: checksVerdict gives none, pass, skipped, pending and fail', () => {
+  assert.equal(checksVerdict([]), 'none');
+  assert.equal(checksVerdict(undefined), 'none');
+  assert.equal(checksVerdict(rows('pass', 'pass')), 'pass');
+  assert.equal(checksVerdict(rows('pass', 'skipping')), 'pass');
+  assert.equal(checksVerdict(rows('skipping', 'skipping')), 'skipped');
+  assert.equal(checksVerdict(rows('pass', 'pending')), 'pending');
+});
+
+test('R234: checksVerdict reports fail for a failed or cancelled check, also beside a pending one', () => {
+  assert.equal(checksVerdict(rows('pass', 'fail')), 'fail');
+  assert.equal(checksVerdict(rows('cancel', 'pass')), 'fail');
+  assert.equal(checksVerdict(rows('pending', 'fail')), 'fail');
+});
+
+test('R234: isTransientGhError matches GitHub transient failures only', () => {
+  assert.equal(isTransientGhError('GraphQL: Something went wrong while executing your query. (mergePullRequest)'), true);
+  assert.equal(isTransientGhError('HTTP 502: Bad Gateway'), true);
+  assert.equal(isTransientGhError('HTTP 504 Gateway Timeout'), true);
+  assert.equal(isTransientGhError('HTTP 5020 odd'), false);
+  assert.equal(isTransientGhError('Pull request is not mergeable'), false);
+  assert.equal(isTransientGhError(undefined), false);
+});
+
+test('R234: wrapRerun reruns a half-removed wrap with no holder', () => {
+  assert.equal(wrapRerun({ status: 'half-removed' }), 'half-removed');
+  assert.equal(wrapRerun({ status: 'half-removed', holders: [] }), 'half-removed');
+  assert.equal(wrapRerun({ status: 'half-removed', holders: [{ pid: 1 }] }), null);
+});
+
+const CLAIM_FAIL = {
+  status: 'failed',
+  reason: 'claim release failed: Unexpected end of JSON input',
+  steps: { claim: 'failed', proof: 'passed', worktree: 'removed', branch: 'deleted' },
+};
+
+test('R234: wrapRerun reruns a wrap that failed only at the claim with a truncated JSON read', () => {
+  assert.equal(wrapRerun(CLAIM_FAIL), 'claim-failure');
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, worktree: 'gone', branch: 'gone' } }), 'claim-failure');
+});
+
+test('R234: wrapRerun does not rerun when a step before the claim did not finish', () => {
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, worktree: 'kept' } }), null);
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, branch: 'kept' } }), null);
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, proof: 'refused' } }), null);
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, proof: 'not-run' } }), null);
+});
+
+test('R234: wrapRerun does not rerun a wrapped result, another failure or no result', () => {
+  assert.equal(wrapRerun({ status: 'wrapped', steps: { claim: 'released' } }), null);
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, reason: 'claim release failed: EBUSY' }), null);
+  assert.equal(wrapRerun({ ...CLAIM_FAIL, steps: { ...CLAIM_FAIL.steps, claim: 'released' } }), null);
+  assert.equal(wrapRerun(null), null);
 });

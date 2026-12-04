@@ -10,7 +10,9 @@ import { main as readme } from '../plugin/skills/groom/scripts/readme.mjs';
 import { main as readmeNext } from '../plugin/skills/groom/scripts/readme-next.mjs';
 import { main as readmePromote } from '../plugin/skills/groom/scripts/readme-promote.mjs';
 import { main as save } from '../plugin/skills/groom/scripts/save.mjs';
+import { main as setNext } from '../plugin/skills/groom/scripts/set-next.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { fakeSetNextCli, PROJECT as NEXT_PROJECT, TITLE } from './helpers/set-next-cli.mjs';
 import { twoProjects } from './helpers/two-projects.mjs';
 
 const NOW = new Date('2026-12-04T10:00:00Z');
@@ -449,4 +451,62 @@ test('R239: a project that is not in the form owner/N is a usage failure with ex
   assert.equal(r.rc, 64);
   assert.match(r.err, /not a project in the form owner\/N/);
   assert.equal(fake.gh.calls.length, 0);
+});
+
+/** A workspace whose work folder holds the title file and the refs file of set-next. */
+function nextInputs(refs = [keyed(1), keyed(2)]) {
+  const { ws, dir } = workspace();
+  fs.writeFileSync(path.join(dir, 'title.txt'), `${TITLE}\n`);
+  fs.writeFileSync(path.join(dir, 'refs.txt'), `${refs.join('\n')}\n`);
+  return { ws, dir };
+}
+const NEXT_ARGS = ['--project', NEXT_PROJECT, '--title', 'title.txt', '--refs', 'refs.txt'];
+
+test('R239: set-next --apply plans the iteration, sets the class of each issue to next and checks each reply', async () => {
+  const { ws, dir } = nextInputs();
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(Array.isArray(cli.calls));
+  assert.deepEqual(cli.calls.map((c) => c.args), [
+    ['--json', 'iteration', 'list', NEXT_PROJECT],
+    ['--json', 'iteration', 'plan', NEXT_PROJECT, TITLE],
+    ['--json', 'class', keyed(1), 'next'],
+    ['--json', 'class', keyed(2), 'next'],
+  ]);
+  assert.ok(cli.calls.every((c) => c.workspace === ws));
+  assert.ok(r.out.includes('plan: changed, it_new is next\n'), r.out);
+  assert.ok(r.out.includes(`${keyed(2)}: rc=0 status=changed previous=later iteration=it_new\n`), r.out);
+  assert.ok(r.out.endsWith('OK\n'));
+  const log = fs.readFileSync(path.join(dir, 'set-next-example-org-1.log'), 'utf8');
+  assert.ok(log.includes(`== class ${keyed(2)} next\n`));
+});
+
+test('R239: set-next stops at the first issue the CLI refuses, exits 1 and names it, and runs no later class call', async () => {
+  const { ws } = nextInputs([keyed(1), keyed(2), keyed(3)]);
+  const cli = fakeSetNextCli({ refuse: [keyed(2)] });
+  const r = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /^STOPPED: class acme\/app#2 next: the issue is closed \(CLI replies in /);
+  assert.deepEqual(cli.writes().map((c) => c.args.slice(1)), [
+    ['iteration', 'plan', NEXT_PROJECT, TITLE],
+    ['class', keyed(1), 'next'],
+    ['class', keyed(2), 'next'],
+  ]);
+});
+
+test('R239: set-next refuses a project that already has a Next iteration and a plan that the CLI refuses, with no write', async () => {
+  const has = nextInputs();
+  const withNext = fakeSetNextCli({ hasNext: true });
+  const a = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: has.ws, runCli: withNext.runCli });
+  assert.equal(a.rc, 1);
+  assert.match(a.err, /^STOPPED: the project already has a Next iteration/);
+  assert.deepEqual(withNext.writes(), []);
+
+  const refused = nextInputs();
+  const noPlan = fakeSetNextCli({ planStatus: 'refused' });
+  const b = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: refused.ws, runCli: noPlan.runCli });
+  assert.equal(b.rc, 1);
+  assert.match(b.err, /^STOPPED: iteration plan: rc=1 status=refused the plan was refused/);
+  assert.equal(noPlan.writes().length, 1, 'only the plan ran');
 });

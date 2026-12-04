@@ -29,8 +29,8 @@ A key is in the contract when the skill reads it in some outcome. It need not ap
 | [`ready`](reading.md#gvt-fleet-ready) | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready`, `issues[].reasons`, `issues[].class` | `now[].conflict` (#132) |
 | [`class`](classes.md#gvt-fleet-class) | `status`, `class`, `previous`, `reason`, `iteration.id`, `iteration.title` | |
 | [`road-block`](classes.md#gvt-fleet-road-block) | `status`, `option`, `previous`, `options`, `wouldAdd`, `wouldWrite`, `reason` | |
-| [`iteration list`](classes.md#gvt-fleet-iteration-list) | `projects[].project`, `projects[].pointer`, `projects[].iterations[].id`, `projects[].iterations[].title`, `projects[].iterations[].role` | |
-| [`iteration plan`](classes.md#gvt-fleet-iteration-plan) | `status`, `added`, `reason` | |
+| [`iteration list`](classes.md#gvt-fleet-iteration-list) | `projects[].project`, `projects[].pointer`, `projects[].iterations[].id`, `projects[].iterations[].title`, `projects[].iterations[].startDate`, `projects[].iterations[].duration`, `projects[].iterations[].role` | |
+| [`iteration plan`](classes.md#gvt-fleet-iteration-plan) | `status`, `added`, `iterations[].id`, `iterations[].title`, `iterations[].startDate`, `iterations[].duration`, `iterations[].role`, `reason` | |
 | [`iteration promote`](classes.md#gvt-fleet-iteration-promote) | `status`, `from.now`, `from.next`, `to.now`, `to.next`, `reason` | |
 | [`why`](reading.md#gvt-fleet-why) | `ready`, `reasons` | |
 | [`dispatch`](workers.md#gvt-fleet-dispatch) | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` | |

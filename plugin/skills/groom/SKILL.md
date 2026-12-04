@@ -1,12 +1,13 @@
 ---
 name: groom
-description: Grooms the open issues of a gvt-fleet workspace's GitHub projects. It reads every open issue of a project, groups the issues into road blocks (larger goals with a done-when) with read-only agents, checks the backlog for mechanical problems (duplicates, missing links, issues missing from their project, issues with no road block, untriaged issues), starts a triage task for the untriaged issues of one repository, and reports. Use for a planning or grooming session, or when the user asks which goals the open issues serve, in a session started at the root of a gvt-fleet workspace, when the user types /gvt-fleet:groom.
+description: Grooms the open issues of a gvt-fleet workspace's GitHub projects. It reads every open issue of a project, groups the issues into road blocks (larger goals with a done-when) with read-only agents, checks the backlog for mechanical problems (duplicates, missing links, issues missing from their project, issues with no road block, untriaged issues), starts a triage task for the untriaged issues of one repository, and reports. On the user's yes for each batch, it saves the road blocks to the project, sets the Next goal, promotes the iteration, splits or regroups road blocks, and moves a repository to another project. Use for a planning or grooming session, or when the user asks which goals the open issues serve, in a session started at the root of a gvt-fleet workspace, when the user types /gvt-fleet:groom.
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json check-config)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json sync)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json status)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration list)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration list *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration promote *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json ready)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json ready --all > *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/dump.mjs" *)
@@ -23,6 +24,7 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-promote.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/options.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/move.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/set-next.mjs" *)
 ---
 
 # Groom
@@ -31,7 +33,7 @@ A **road block** is a larger goal of one GitHub project, bigger than one iterati
 
 Scope is always a whole **GitHub project**, over every repository that `config/repos.json` maps to it (the `project` key of the repository). Never groom one repository alone.
 
-This skill reads and reports. Its scripts read GitHub and write only files under the workspace's `state/` folder. The skill makes a write to GitHub only when the user approves that batch, as the rules below say.
+Without `--apply`, every script reads GitHub and writes only files under the workspace's `state/` folder. A script writes to GitHub only with `--apply`, and the skill passes `--apply` only after the user approves that batch, as the rules below say.
 
 ## Command form
 
@@ -66,6 +68,7 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/readme-promote.mjs` | Takes `--project`, `--old "<heading>"`, `--closed "<heading>"`, `--end <file>` and `--section <file>`. Closes the old Now section in the README's Iteration history and adds the new Now section, after `iteration promote`. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
 | `scripts/options.mjs` | Takes `--project` and either `--defs <blockdefs.json>` (adds the blocks that the field lacks) or `--retire <id,id,...>` with `--note <text>` (removes the blocks that no item holds; keeps, gray, a block that a closed item holds; refuses while an open item holds one). Keeps the id of every existing option and refuses a description over 450 characters before any write, in the dry run too. Prints `nothing to change` and writes nothing when the field already matches. With `--apply` it writes once and reads the field back, and exits 1 when an id was lost or an option is missing; without it, a dry run. |
 | `scripts/move.mjs` | Takes `--repo`, `--from`, `--to`, `--defs <file>` and `--config <repos.json>`. Moves the open issues (and open pull-request items) of one repository from one project to another, carrying their road blocks, and removes them from the old project only after the new one reads back right. Exits 2 when the config does not map `--repo` to `--to`. With `--apply` it writes; without it, a dry run that writes only `move-plan-<from>-<to>.json`. |
+| `scripts/set-next.mjs` | Takes `--project`, `--title <file>` (the approved iteration title on one line) and `--refs <file>` (one `owner/repo#N` per line). With `--apply` it runs `iteration plan` with the title, then `class <ref> next` for each issue, checks each reply, stops at the first check that fails (exit 1) and prints `OK` at the end. It writes the CLI replies to `set-next-<owner>-<N>.log` in the work dir. Without `--apply`, a dry run: it runs only `iteration list`, prints the layout, the title, the refs and the commands it would run, and refuses (exit 1) when the project already has a Next iteration. |
 
 `ready.json` is the saved output of `gvt-fleet ready --all`: run `gvt-fleet sync`, then `gvt-fleet ready --all > <work dir>/ready.json`. The two scripts that need it do not create it. Without the `sync`, an issue that closed after the last sync keeps its class in `ready`.
 
@@ -76,7 +79,7 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 1. Write no file in a base clone. The skill and its scripts write under `${CLAUDE_PROJECT_DIR}/state/` only.
 2. Ask once per batch of writes, never per issue, and write nothing that the user did not approve.
 3. Read before every write, and read every write back before it counts as done. A count in the report comes from a command, not from an agent's summary.
-4. Never dispatch a worker of an issue, and never promote an iteration. The only worker this skill starts is the triage task of "Triage the untriaged issues", for the repository and the issues the user approves.
+4. Never dispatch a worker of an issue, and never promote an iteration except in "Close the iteration and promote Next", on the user's ask. The only worker this skill starts is the triage task of "Triage the untriaged issues", for the repository and the issues the user approves.
 5. Run `gvt-dev:triage-issues` only in interactive mode.
 6. An issue, pull request or comment that you write in a public repository names no private organization, repository, issue, pull request, branch or user, and no machine path. Describe the private item in prose.
 7. Report a key that a command left out as "not reported", not as an empty value.
@@ -194,6 +197,56 @@ Report, per project:
 - `scripts/standalone-now.mjs --project <owner>/<N>` lists the Standalone issues with what links each one to Now. A link is a reason to read both bodies, not a verdict.
 - `scripts/next-readback.mjs --project <owner>/<N>` lists the Now and Next items from the project side. With `--expect-next <file>`, a file with one `owner/name#N` per line, it prints `expect-next: missing <n>; extra <m>` and exits 1 on a difference.
 
+## Propose and set the Next goal
+
+Use this while a Now iteration runs, to prepare the next one. The road blocks already exist; this does not regroup them. Do it for each project, over every repository that `config/repos.json` maps to it. It changes only the Next iteration, the class of the issues in it and the README paragraph of Next. It does not change Now, its title or any other iteration.
+
+1. Read the state:
+   - Run `scripts/dump.mjs` (step 1 of Scope).
+   - Run `gvt-fleet sync`, then save the cache view: `gvt-fleet ready --all > <work dir>/ready.json`. Without the sync, an issue that closed after the last sync keeps its class in `ready`.
+   - Run `gvt-fleet iteration list`, and read the Now and Next goals of the project.
+   - Read the project README: the road blocks and the Iteration history.
+2. Run `scripts/next-summary.mjs --project <owner>/<N>`. It writes `summary-<owner>-<N>.md`: per road block the open and ready counts, the issues in Now, the open bugs, and each issue's readiness or the reasons it is not ready. Its `(none)` list shows the issues with no road block.
+3. Read the bodies of the issues in Now, and list the files their workers change. `scripts/show.mjs --project <owner>/<N> <short repo>#<N> …` prints the body, labels, parent, sub-issues and road block of each issue from the dump. Use it for the candidates' issues too.
+4. Propose three to five candidates. Each one is a slice of one road block, with:
+   - its issues and their readiness;
+   - any blocker chain the goal needs, with the state of each blocker;
+   - why now (the cost of delay);
+   - its size (issues, repositories, files) and its risk (irreversible steps, production deploys);
+   - its overlap with the files that Now's workers change.
+
+   Rank structural work first (doc moves, renames, layout changes), because it gets costlier as other pull requests land. When the top structural item is large, also offer a smaller one. Avoid issues that collide with Now's files, or say that a candidate must wait for a Now issue to merge.
+5. Wait for the user's choice.
+6. Read each chosen issue's state, labels and assignees again. Report any change since step 1. Check also the facts about the repository that each body states (files, folders, config keys) against the default branch. Report a stale fact. Do not edit the body without approval. When the facts of the chosen issues have moved, for example after a structural merge, offer a re-triage of them before step 7: `gvt-dev:triage-issues` in this session for an issue of the workspace's own repository, or a triage task as in "Triage the untriaged issues" whose prompt says not to change the iteration or the class. A triage task is not a worker of the goal.
+7. Ask once for the writes, with the exact text of each: the iteration title (`Iteration <N>: <goal> (<issues>)`), the issues whose class becomes `next`, with that title shown, and the README paragraph.
+8. Before the first write, run `scripts/next-readback.mjs --project <owner>/<N>` with no `--expect-next`, and save its output. It takes Now and Next from `gvt-fleet iteration list`, so it follows the recorded Now. Step 8.3 compares Now with this run. Then write in this order:
+   1. Write the approved title to a file in the work dir with the Write tool, and the issues to a refs file, one `owner/repo#N` per line. Run `scripts/set-next.mjs --project <owner>/<N> --title <title file> --refs <refs file>` as a dry run. It runs only `iteration list`. It prints the iteration layout, the title, the refs and a `would run:` line for each command, then `dry run: nothing written (add --apply)`. It prints `STOPPED: the project already has a Next iteration` and exits 1 when the project has a Next: a new iteration would then not become Next.
+   2. Run it with `--apply`. It runs `gvt-fleet iteration plan <owner>/<N> "<title>"` and checks that the new iteration is `next` with the title exactly, and that every other iteration kept its id, title, start date and duration. Then it runs `gvt-fleet class <ref> next` once for each issue, and checks each reply: `changed` or `noop`, class `next`, and the new iteration's id and title. It stops at the first check that fails, with `STOPPED:` and exit 1. The evidence is exit 0 and `OK` on its last line. It writes every reply of the CLI to `set-next-<owner>-<N>.log` in the work dir. The title comes from a file, so quotes and apostrophes need no shell quoting.
+   3. Run `scripts/next-readback.mjs --project <owner>/<N> --expect-next <refs file>`. It exits 1 when Next differs from the list, and the evidence is `expect-next: missing 0; extra 0`. Compare its Now list with the run made before the writes: Now must not have changed. With `--expect-next`, the script prints its `expect-next:` line after the JSON, so a saved output is not JSON as a whole: parse it up to its last `}`.
+   4. Write the approved paragraph to a file in the work dir with the Write tool. Run `scripts/readme-next.mjs --project <owner>/<N> --section "<current iteration heading>" --paragraph <file>` as a dry run, and compare `readme-<owner>-<N>.before.md` with `readme-<owner>-<N>.after.md` with `diff`. Only the `**Next.**` placeholder line may differ. When the section has no placeholder, which is the case after a promote, the script adds the paragraph after the section's last line, and the diff shows the paragraph and one blank line. It refuses when the section already sets Next. After the user's yes, run it with `--apply`. It reads the README back and exits 1 unless the readback is byte-identical.
+9. Report the housekeeping that the summary shows (issues with no road block, stale labels, untriaged issues), and ask before any write. `scripts/housekeeping.mjs --project <owner>/<N>` prints the mechanical findings (see "Housekeeping, batch 1"); run `scripts/dump.mjs` again first when a triage changed the project. Read each finding before you propose a write.
+
+Do not change Now, its title or any other iteration. Do not dispatch workers.
+
+## Close the iteration and promote Next
+
+Use this only when the user asks to close the iteration, usually when every Now issue is closed. Do it for each project the user names.
+
+1. Check that Now's issues are closed: `scripts/next-readback.mjs --project <owner>/<N>` with no `--expect-next` lists them with their state. Report each open one and ask whether it moves to Next or stays. Then copy `readback-<owner>-<N>.json` in the work dir to `readback-<owner>-<N>.before-promote.json`. `next-readback.mjs` writes `readback-<owner>-<N>.json` on every run, so a later run overwrites it, and step 4 needs this list of Now's items. It also holds the issues that joined Now during the iteration.
+2. Ask once for the promote, and name the project, the Now goal that ends and the Next goal that starts. `gvt-fleet iteration promote` has no dry run, so this is the only check before the write. After the user's yes, run `gvt-fleet iteration promote <owner>/<N>`. It runs at once, also on the day Now started: do not wait for the next day. Next becomes Now, and the CLI records the new Now in the state folder, so `ready`, `why` and `class` follow that record. Read the result: `status` is `changed`, `refused` or `failed`, and `from` and `to` give the Now and Next before and after. Read the new layout with `gvt-fleet iteration list`: its `pointer` is `recorded`, Next is now Now, and no other iteration moved. After a second promote on one UTC day, the new Now starts the next day, and it is Now already. When the promote reports `failed` with "Now is recorded", GitHub took the update: read `iteration list` and do not promote again.
+3. Check the project's Standalone issues against the new Now, and propose which of them join it. A small fix in the files or the area that Now's workers already change costs least while they are there. Once they leave, it waits for a goal that may never come.
+   1. Run `gvt-fleet sync`, then `scripts/dump.mjs --project <owner>/<N>` and `gvt-fleet ready --all > <work dir>/ready.json`. The dump must come after the promote, and `ready` after a sync: a Now issue that closed after the last sync stays `now` in the cache.
+   2. Run `scripts/standalone-now.mjs --project <owner>/<N>`. It writes `standalone-<owner>-<N>.md`: the Now issues with the files they name, then each Standalone issue with its readiness and its links to Now, strongest first. Last come the Standalone issues that only share a repository with Now, then the rest. It warns when `ready.json` lists a Now issue that the dump does not hold.
+   3. Read the bodies of the linked issues and of Now's issues with `scripts/show.mjs`. A link is a reason to read, not a verdict: two issues can name one file for unrelated changes. Propose an issue only when it is ready, and when its change sits in the files or the area that a Now worker changes, or its fix is part of the same check. Say for each proposal which Now issue it joins and why. Propose none when none fits, and say so.
+   4. Ask once, with the list. For each approved issue, run `gvt-fleet class <owner/repo#N> now`, and check its reply: `changed` or `noop`, and `iteration.id` equal to the new Now's id. Then run `scripts/next-readback.mjs --project <owner>/<N>` and check that Now lists the joined issues and nothing else changed.
+   5. Keep the iteration title as it is. The README section of step 4 names each joined issue under `**Issues at the start.**`, marked "joined from Standalone".
+4. Update the README's `## Iteration history` with `scripts/readme-promote.mjs`. It makes two changes:
+   - It closes the old Now's section. Its heading takes the end date and "(goal reached)", or "(closed)" when an issue stayed open. A one-day iteration keeps its start date alone, also when its issues closed on the next day. Add `**Issues at the end.**` with each issue's close time, read with `gh issue view <n> --json closedAt`. Take the issues from `readback-<owner>-<N>.before-promote.json` (step 1), not from the README's `**Issues at the start.**`, which leaves out the issues that joined during the iteration. When that file is missing, list the project items whose Iteration value is the old Now's id (from `iteration list`) with a GraphQL read of the project items: `next-readback.mjs` cannot list them, because it reads only Now and Next.
+   - It adds a section for the new Now at the top, with `**Goal.**`, `**Issues at the start.**` and `**Ready at the start.**`.
+
+   A promote that adds no section leaves the README one iteration behind, and `readme-next.mjs` then has no section to put the `**Next.**` line in. Write the `**Issues at the end.**` paragraph and the new section (from its `### ` heading to its last paragraph) to two files in the work dir with the Write tool. Run `scripts/readme-promote.mjs --project <owner>/<N> --old "<old Now heading>" --closed "<closed heading>" --end <file> --section <file>` as a dry run. Compare `readme-<owner>-<N>.before.md` with `readme-<owner>-<N>.after.md` with `diff`: only the old heading, the end paragraph and the new section may differ. It refuses when a heading is missing or there twice, when the old section already has an `**Issues at the end.**` line, and when the new section's heading is already in the README. After the user's yes, run it with `--apply`. It reads the README back and exits 1 unless the readback is byte-identical.
+5. Propose the next Next as in "Propose and set the Next goal".
+
 ## Split a road block
 
 Use this when a block has grown past about 40 issues. The other blocks keep their values. Every write below is a dry run unless it gets `--apply`.
@@ -276,11 +329,11 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 | `sync` | `errors`, `stopped.reason`, `stopped.resetAt` |
 | `status` | `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].session.shortId` |
 | `ready` | `issues[].key`, `issues[].title`, `issues[].ready`, `issues[].reasons`, `issues[].class` |
-| `class` | `status`, `iteration.id`, `iteration.title`, `reason` |
+| `class` | `status`, `class`, `previous`, `iteration.id`, `iteration.title`, `reason` |
 | `dispatch` | `status`, `key`, `step`, `reason` |
 | `road-block` | `status`, `option`, `previous`, `options`, `wouldAdd`, `wouldWrite`, `reason` |
-| `iteration list` | `projects[].project`, `projects[].pointer`, `projects[].iterations[].id`, `projects[].iterations[].title`, `projects[].iterations[].role` |
-| `iteration plan` | `status`, `added`, `reason` |
+| `iteration list` | `projects[].project`, `projects[].pointer`, `projects[].iterations[].id`, `projects[].iterations[].title`, `projects[].iterations[].startDate`, `projects[].iterations[].duration`, `projects[].iterations[].role` |
+| `iteration plan` | `status`, `added`, `iterations[].id`, `iterations[].title`, `iterations[].startDate`, `iterations[].duration`, `iterations[].role`, `reason` |
 | `iteration promote` | `status`, `from.now`, `from.next`, `to.now`, `to.next`, `reason` |
 
-The `dispatch` row covers `dispatch --task`, which the coach skill's triage task helper runs. The `class`, `iteration plan` and `iteration promote` rows list keys of commands that write to a project's Iteration field. The modes above do not run them.
+The `dispatch` row covers `dispatch --task`, which the coach skill's triage task helper runs. The `class` and `iteration plan` rows list the keys that `scripts/set-next.mjs` checks in the replies of the commands it runs, and "Close the iteration and promote Next" reads `class` replies too. The `iteration promote` row lists the keys of the command that "Close the iteration and promote Next" runs. These commands write to a project's Iteration field or to an issue's class. Run them only in those sections, after the user's yes.

@@ -18,9 +18,11 @@ import { main as readmeNext } from '../plugin/skills/groom/scripts/readme-next.m
 import { main as readmePromote } from '../plugin/skills/groom/scripts/readme-promote.mjs';
 import { main as save } from '../plugin/skills/groom/scripts/save.mjs';
 import { main as nextSummary } from '../plugin/skills/groom/scripts/next-summary.mjs';
+import { main as setNext } from '../plugin/skills/groom/scripts/set-next.mjs';
 import { main as show } from '../plugin/skills/groom/scripts/show.mjs';
 import { main as standaloneNow } from '../plugin/skills/groom/scripts/standalone-now.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
+import { fakeSetNextCli, PROJECT as NEXT_PROJECT } from './helpers/set-next-cli.mjs';
 import { twoProjects } from './helpers/two-projects.mjs';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -549,6 +551,38 @@ test('R240: save, readme, readme-next and readme-promote without --apply make no
     assert.deepEqual(fake.state.valueWrites, []);
     assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, 'no file outside state/');
   }
+});
+
+test('R240: set-next without --apply runs no write command, prints the commands it would run and writes only under <workspace>/state/', async () => {
+  const ws = workspace();
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, 'title.txt'), 'Goal three\n');
+  fs.writeFileSync(path.join(dir, 'refs.txt'), 'acme/app#1\nacme/lib#2\n');
+  const before = tree(ws).filter((f) => !f.startsWith('state/'));
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, ['--project', NEXT_PROJECT, '--title', 'title.txt', '--refs', 'refs.txt'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(Array.isArray(cli.calls));
+  assert.deepEqual(cli.calls.map((c) => c.args), [['--json', 'iteration', 'list', NEXT_PROJECT]]);
+  assert.deepEqual(cli.writes(), []);
+  assert.ok(r.out.includes('would run: class acme/lib#2 next\n'), r.out);
+  assert.ok(r.out.endsWith('dry run: nothing written (add --apply)\n'));
+  assert.deepEqual(tree(ws).filter((f) => !f.startsWith('state/')), before, 'no file outside state/');
+  assert.ok(tree(ws).includes(`state/groom-${DAY}/set-next-example-org-1.log`));
+});
+
+test('R240: set-next refuses a --dir outside <workspace>/state/ before any CLI call, and exits 64 with no --title', async () => {
+  const ws = workspace();
+  const outside = tmp();
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, ['--project', NEXT_PROJECT, '--title', 't.txt', '--refs', 'r.txt', '--dir', outside], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /^REFUSED: work folder /);
+  assert.deepEqual(cli.calls, []);
+  assert.deepEqual(tree(outside), []);
+  const usage = await run(setNext, ['--project', NEXT_PROJECT, '--refs', 'r.txt'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(usage.rc, 64);
 });
 
 test('R240: save, readme, readme-next and readme-promote refuse a --dir outside <workspace>/state/ before any GitHub call', async () => {

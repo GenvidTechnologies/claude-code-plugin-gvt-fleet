@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-04
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #264 and #265). Required fields: an issue that drafts text about the CLI for a person to read checks each sentence that says what a command does against the command reference, and triage corrects a false sentence in the body. An acceptance row that cites the private-name scan names the files it scans, and a README or wiki change also runs the leak guard. Mutation recipes: after a "Set road block" run with `--apply` stops with a stack trace, read the item's value, then run the recipe again. No `raw/` capture drove this run: the source is the triage of #264 and #265.
+
 ## 2026-12-03
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #253 and #48). Required fields: an issue that moves a project skill of the coordinator workspace into this plugin quotes each rule of `plugin/skills/coach/SKILL.md` that the skill's scripts or steps break, and says whether the rule or the script changes. Such an issue measures the workspace skill again at triage and dates each measure. No `raw/` capture drove this run: the source is the triage of #253 and #48.

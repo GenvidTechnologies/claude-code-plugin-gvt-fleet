@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import {
   housekeepingScan,
   mergeMaps,
-  pairsFromFile,
   placeNext,
   promoteInputsRefusal,
   promoteReadme,
@@ -135,20 +134,6 @@ test('R238: mergeMaps throws on an unmapped block id and on an issue in two maps
 test('R238: a complete mergeMaps result has nothing missing or extra', () => {
   const r = mergeMaps([{ file: 'a.json', map: { 'x#1': 'standalone' }, ids: {} }], ['x#1']);
   assert.deepEqual([r.missing, r.extra], [[], []]);
-});
-
-test('R238: a pairs file gives the positional arguments in file order', () => {
-  const text = JSON.stringify({ 'o/r#2': 'G2 Second goal', 'o/r#1': 'Standalone' });
-  assert.deepEqual(pairsFromFile(text), { pairs: ['o/r#2=G2 Second goal', 'o/r#1=Standalone'] });
-});
-
-test('R238: a pairs file that is not an object of non-empty strings is refused', () => {
-  assert.match(pairsFromFile('{').error, /^not JSON/);
-  assert.match(pairsFromFile('["o/r#1"]').error, /^not a JSON object/);
-  assert.match(pairsFromFile('null').error, /^not a JSON object/);
-  assert.equal(pairsFromFile('{"o/r#1": 3}').error, 'o/r#1: the option name must be a non-empty string');
-  assert.equal(pairsFromFile('{"o/r#1": ""}').error, 'o/r#1: the option name must be a non-empty string');
-  assert.equal(pairsFromFile('{}').error, 'no pair in the file');
 });
 
 const issue = (number, over = {}) => ({

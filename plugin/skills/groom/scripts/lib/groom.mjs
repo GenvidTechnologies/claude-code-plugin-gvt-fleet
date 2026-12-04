@@ -129,28 +129,6 @@ export function promoteReadme(before, { oldHeading, closedHeading, endPara, sect
 }
 
 /**
- * set.mjs --pairs: the text of a JSON file { "<owner/repo#N>": "<option name>" } as the
- * "<owner/repo#N>=<option name>" arguments of the positional form, in file order, so both forms
- * run the same loop. Returns { pairs } or { error }.
- * The file form exists for option names that the Bash guard of a worktree-isolated session
- * refuses on a command line (a name that holds the word git, for example).
- */
-export function pairsFromFile(text) {
-  let parsed;
-  try { parsed = JSON.parse(text); } catch (e) { return { error: `not JSON: ${e.message}` }; }
-  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { error: 'not a JSON object of "<owner/repo#N>": "<option name>"' };
-  }
-  const pairs = [];
-  for (const [ref, opt] of Object.entries(parsed)) {
-    if (typeof opt !== 'string' || opt === '') return { error: `${ref}: the option name must be a non-empty string` };
-    pairs.push(`${ref}=${opt}`);
-  }
-  if (pairs.length === 0) return { error: 'no pair in the file' };
-  return { pairs };
-}
-
-/**
  * merge.mjs: one map from the grouping agents' maps, through the block mapping.
  *   maps  [{ file, map: { "<issue>": "<agent block id>" | "standalone" }, ids: { "<agent id>": "<final id>" } }]
  *   all   every open issue key of the project ("<short repo>#<N>")

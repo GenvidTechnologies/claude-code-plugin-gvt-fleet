@@ -111,6 +111,15 @@ road block before it starts a triage of the issue.
 item has no iteration, so its class stays Later, and it needs no class write.
 Done in the triage of #56, #57, #58 and #75.
 
+The project adds the sub-issues of an issue in it on its own. A split issue
+that is linked as a sub-issue of a parent in the project joins the project
+with no road block and no iteration, so "Set road block" then reports
+`addedToProject` `false` for it. Each split issue still needs its own "Set
+road block" write and its own readback. Observed in the triage of #272: #284,
+#285, #287 and #288 were linked under #272 before #272 got its road block,
+and all four were in the project with no road block when their road block was
+set.
+
 ## Labels
 
 - category — exactly one of `bug` / `enhancement` / `documentation` / `question`.
@@ -523,14 +532,40 @@ Iteration field and is not a ready reason (`wiki/coordinator/reading.md`).
 
 An acceptance row that cites the private-name scan
 (`.github/scripts/private-names.mjs`) names the files it scans. With no
-argument, the scan reads only `plugin/cli/bin`, `plugin/cli/lib` and `test`,
-so a row "the private-name check passes" proves nothing for a change to
-`README.md` or `wiki/`. For such a change, the row runs
+argument, the scan reads only `plugin/cli/bin`, `plugin/cli/lib`,
+`plugin/skills` and `test` (`plugin/skills` since #279), so a row "the
+private-name check passes" proves nothing for a change to `README.md`,
+`wiki/` or `plugin/CHANGELOG.md`. For such a change, the row runs
 `bash .github/scripts/leak-guard.sh`, which reads every tracked file, and passes
 the new or changed files to the scan after `git add` (see "Test conventions"
 in `CLAUDE.md`: the scan skips a file that is not tracked). Observed in triage
 on #264 and #265: both rows cited the scan with no files, for a README and
-wiki change.
+wiki change. Observed again in triage on #283, for a `wiki/` and changelog
+change; that triage also found that this paragraph still named the scan's
+paths from before #279.
+
+An acceptance row that refuses a bad value of a skill-script flag also covers
+a flag with no value. `parseArgs` in `plugin/cli/lib/skill-run.mjs` sets a
+flag to `true` when no value follows it, or when the next word starts with
+`--`. A script also ignores a flag it does not know, with no error. Observed in
+triage on #283: the row refused an empty `--road-block` value only.
+
+An issue that cites a change in another plugin cites the pull request that
+brought it to that plugin's `main`, or the file on `main`. Under the worker
+process, a side pull request merges into a worktree branch, not into `main`,
+so a side pull request alone does not show that the change shipped. Observed
+in triage on #283: the body cited
+GenvidTechnologies/claude-code-plugin-gvt-dev#1182, a side pull request into a
+triage branch. The rule reached gvt-dev `main` through
+GenvidTechnologies/claude-code-plugin-gvt-dev#1183, in
+`wiki/process/issue-triage.md`.
+
+An issue that changes a script or a step of one skill names every skill that
+runs that script or describes that step. Search both `SKILL.md` files for the
+script's name. Observed in triage on #283: the body changed the coach skill's
+triage task helper (`dispatch-triage.mjs`), and did not name step 2 of
+"Triage the untriaged issues" in `plugin/skills/groom/SKILL.md`, which starts
+triage tasks with the same helper.
 
 ## Splitting
 

@@ -485,6 +485,53 @@ Observed in triage on #217: the body collected the codes from every
 in `ready.mjs` would also match. It collected the first cell of each row,
 which reads the header `Code` as a code and drops a row without backticks.
 
+An issue that moves a project skill of the coordinator workspace into this
+plugin reads the skill's scripts and text against the rules of
+`plugin/skills/coach/SKILL.md`. It quotes each rule that a script or a step
+breaks, and says for each one whether the rule changes or the script does. A
+workspace skill follows the workspace's own rules, which can allow what the
+coach skill forbids. Observed in triage on #253: the body named the overlaps
+with the coach skill and none of the conflicts. `wrap-merged.mjs` and
+`merge-when-green.mjs` merge pull requests (rule 15), the wrap helper sends
+the finish turn (rule 19 and "The finish turn"), `clean-branches.mjs` deletes
+branches (rule 17), and `dispatch-triage.mjs` starts triage tasks while
+decision record 0024 keeps the triage pass in the coach session.
+
+Such an issue measures the workspace skill again at triage, and the body
+gives the date of each measure. The workspace keeps changing the skill until
+the move ships, so a count or a fact from an earlier comment can be stale.
+Observed in triage on #48: a comment of 2026-11-25 said that the leak guard's
+patterns "match 10 times in 2 files" of the skill, and that `set-next.mjs` and
+`next-readback.mjs` run the workspace's own CLI. At the triage, both scripts
+ran the installed plugin's CLI, and the workspace's private-name pattern,
+which is broader than the leak guard's, matched 16 lines in 4 files. The body
+names the pattern with each count, because two patterns give two counts.
+
+An issue that drafts text about the CLI for a person to read, such as a README
+overview or a wiki guide page, checks each sentence of the draft that says
+what a command does against the command reference (`wiki/coordinator.md` and
+`wiki/coordinator/`), and against the code when the reference is silent.
+Triage corrects a false sentence in the body, because a worker can copy the
+draft as it stands. `CLAUDE.md` asks the same of `plugin/skills/coach/SKILL.md`
+("Coordinator contract"), and no test checks it. Observed in triage on #264:
+the draft said that `watch` reports a failure, while a failed session gives no
+`watch` line (`wiki/coordinator/workers.md`). It said that the status line
+shows the fleet's state, while it records the account's usage limits
+(`plugin/cli/bin/gvt-fleet-statusline.mjs`). It said that `ready` sorts each
+issue into Now, Next or Later, while the class comes from the project's
+Iteration field and is not a ready reason (`wiki/coordinator/reading.md`).
+
+An acceptance row that cites the private-name scan
+(`.github/scripts/private-names.mjs`) names the files it scans. With no
+argument, the scan reads only `plugin/cli/bin`, `plugin/cli/lib` and `test`,
+so a row "the private-name check passes" proves nothing for a change to
+`README.md` or `wiki/`. For such a change, the row runs
+`bash .github/scripts/leak-guard.sh`, which reads every tracked file, and passes
+the new or changed files to the scan after `git add` (see "Test conventions"
+in `CLAUDE.md`: the scan skips a file that is not tracked). Observed in triage
+on #264 and #265: both rows cited the scan with no files, for a README and
+wiki change.
+
 ## Splitting
 
 Split when one issue bundles unrelated concerns, or when a single piece of work

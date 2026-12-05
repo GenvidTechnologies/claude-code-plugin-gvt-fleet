@@ -1,6 +1,6 @@
 {
   "name": "gvt-fleet",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "description": "The /gvt-fleet:coach skill, the coach's entry point for the gvt-fleet multi-repo coordinator, and the /gvt-fleet:groom skill, which grooms the open issues of its GitHub projects; both run in a gvt-fleet workspace.",
   "author": {
     "name": "Genvid"

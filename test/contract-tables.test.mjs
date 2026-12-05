@@ -5,7 +5,12 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { compareKeys, pageKeys, skillKeys, skillKeysUnion } from './helpers/contract-tables.mjs';
+import {
+  compareKeys,
+  pageKeys,
+  skillKeys,
+  skillKeysUnion,
+} from './helpers/contract-tables.mjs';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SKILLS_DIR = path.join(root, 'plugin', 'skills');

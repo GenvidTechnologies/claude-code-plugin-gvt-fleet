@@ -7,7 +7,6 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json status)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration list)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration list *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json iteration promote *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json ready)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json ready --all > *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/dump.mjs" *)
@@ -18,13 +17,6 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/next-summary.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/standalone-now.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/next-readback.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/save.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-next.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/readme-promote.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/options.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/move.mjs" *)
-  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/groom/scripts/set-next.mjs" *)
 ---
 
 # Groom
@@ -33,7 +25,7 @@ A **road block** is a larger goal of one GitHub project, bigger than one iterati
 
 Scope is always a whole **GitHub project**, over every repository that `config/repos.json` maps to it (the `project` key of the repository). Never groom one repository alone.
 
-Without `--apply`, every script reads GitHub and writes only files under the workspace's `state/` folder. A script writes to GitHub only with `--apply`, and the skill passes `--apply` only after the user approves that batch, as the rules below say.
+Without `--apply`, every script reads GitHub and writes only files under the workspace's `state/` folder. A script writes to GitHub only with `--apply`, and the skill passes `--apply` only after the user approves that batch, as the rules below say. The `allowed-tools` rules pre-approve only the read-only commands and scripts. The writing scripts (`save`, `readme`, `readme-next`, `readme-promote`, `options`, `move`, `set-next`, `dispatch-groom`) and `iteration promote` are not pre-approved, because a rule with a wildcard for the arguments would also allow `--apply`. Every call of them asks the user, as in the coach skill, a dry run included.
 
 ## Command form
 
@@ -66,14 +58,14 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/readme.mjs` | Takes `--defs <blockdefs.json>` and optional `--date`, `--note <file>`, `--partial`. Writes the "Road blocks" section of the project README. Always saves `readme-<owner>-<N>.before.md` and `.after.md`; with `--apply` it writes the README and saves `.readback.md`, and exits 1 unless the readback is byte-identical. |
 | `scripts/readme-next.mjs` | Takes `--project`, `--section "<heading line>"` and `--paragraph <file>`. Puts the approved Next paragraph into the current iteration's README section. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
 | `scripts/readme-promote.mjs` | Takes `--project`, `--old "<heading>"`, `--closed "<heading>"`, `--end <file>` and `--section <file>`. Closes the old Now section in the README's Iteration history and adds the new Now section, after `iteration promote`. Saves the `before` and `after` files; with `--apply` it writes the README and reads it back, as `readme.mjs` does. |
-| `scripts/options.mjs` | Takes `--project` and either `--defs <blockdefs.json>` (adds the blocks that the field lacks) or `--retire <id,id,...>` with `--note <text>` (removes the blocks that no item holds; keeps, gray, a block that a closed item holds; refuses while an open item holds one). Keeps the id of every existing option and refuses a description over 450 characters before any write, in the dry run too. Prints `nothing to change` and writes nothing when the field already matches. With `--apply` it writes once and reads the field back, and exits 1 when an id was lost or an option is missing; without it, a dry run. |
+| `scripts/options.mjs` | Takes `--project` and either `--defs <blockdefs.json>` (adds the blocks that the field lacks) or `--retire <id,id,...>` with `--note <text>` (removes the blocks that no item holds; keeps, gray, a block that any other item holds, a closed issue or a draft included; refuses while an open item holds one). Keeps the id of every existing option and refuses a description over 450 characters before any write, in the dry run too. Prints `nothing to change` and writes nothing when the field already matches. With `--apply` it writes once and reads the field back, and exits 1 when an id was lost or an option is missing; without it, a dry run. |
 | `scripts/move.mjs` | Takes `--repo`, `--from`, `--to`, `--defs <file>` and `--config <repos.json>`. Moves the open issues (and open pull-request items) of one repository from one project to another, carrying their road blocks, and removes them from the old project only after the new one reads back right. Exits 2 when the config does not map `--repo` to `--to`. With `--apply` it writes; without it, a dry run that writes only `move-plan-<from>-<to>.json`. |
-| `scripts/set-next.mjs` | Takes `--project`, `--title <file>` (the approved iteration title on one line) and `--refs <file>` (one `owner/repo#N` per line). With `--apply` it runs `iteration plan` with the title, then `class <ref> next` for each issue, checks each reply, stops at the first check that fails (exit 1) and prints `OK` at the end. It writes the CLI replies to `set-next-<owner>-<N>.log` in the work dir. Without `--apply`, a dry run: it runs only `iteration list`, prints the layout, the title, the refs and the commands it would run, and refuses (exit 1) when the project already has a Next iteration. |
-| `scripts/dispatch-groom.mjs` | Takes `<after-promote\|next-only> <owner/name> <slug>`, and optional `--project`, `--apply`, `--allow-self`. Builds the prompt of a grooming task worker from `iteration list`, `status` and the project's items, and starts it with `dispatch --task … --prompt-file` on `--apply`. Without `--apply` it prints the prompt and the command. Not pre-approved in `allowed-tools` (see "Dispatch the grooming"). |
+| `scripts/set-next.mjs` | Takes `--project`, `--title <file>` (the approved iteration title on one line) and `--refs <file>` (one `owner/repo#N` per line). With `--apply` it runs `iteration plan` with the title, then `class <ref> next` for each issue, checks each reply, stops at the first check that fails (exit 1) and prints `OK` at the end. It writes the CLI replies to `set-next-<owner>-<N>.log` in the work dir. When the project already has a Next iteration with exactly the approved title, it prints `resume: …`, skips the plan and runs the `class` calls again; with a Next of another title it refuses (exit 1); with no Next it prints `fresh: …`. Without `--apply`, a dry run: it runs only `iteration list`, prints the layout, the title, the refs, `resume` or `fresh`, and the commands it would run. |
+| `scripts/dispatch-groom.mjs` | Takes `<after-promote\|next-only> <owner/name> <slug>`, and optional `--project`, `--apply`, `--allow-self`. Builds the prompt of a grooming task worker from `iteration list`, `status` and the project's items, and starts it with `dispatch --task … --prompt-file` on `--apply`. Without `--apply` it prints the prompt and the command. |
 
 `ready.json` is the saved output of `gvt-fleet ready --all`: run `gvt-fleet sync`, then `gvt-fleet ready --all > <work dir>/ready.json`. The two scripts that need it do not create it. Without the `sync`, an issue that closed after the last sync keeps its class in `ready`.
 
-`next-readback.mjs` reads the project's item list, which can lag right after a write: an item that the list lacks is read again later, not taken as missing.
+`next-readback.mjs` reads the project's item list, which can lag right after a write: an item that the list lacks is read again later, not taken as missing. With `--expect-next`, the script reads such an expected issue by item id in the same run.
 
 ## Rules
 
@@ -196,7 +188,7 @@ Report, per project:
 - `scripts/show.mjs --project <owner>/<N> <short repo>#<N> …` prints the issues named, from the dump.
 - `scripts/next-summary.mjs --project <owner>/<N>` writes the summary of the road blocks, with the issues of Now and the readiness of each issue. Its `(none)` list shows the issues with no road block.
 - `scripts/standalone-now.mjs --project <owner>/<N>` lists the Standalone issues with what links each one to Now. A link is a reason to read both bodies, not a verdict.
-- `scripts/next-readback.mjs --project <owner>/<N>` lists the Now and Next items from the project side. With `--expect-next <file>`, a file with one `owner/name#N` per line, it prints `expect-next: missing <n>; extra <m>` and exits 1 on a difference.
+- `scripts/next-readback.mjs --project <owner>/<N>` lists the Now and Next items from the project side. With `--expect-next <file>`, a file with one `owner/name#N` per line, it prints `expect-next: missing <n>; extra <m>` and exits 1 on a difference. An expected issue that the item list lacks is read by item id: it prints `expect-next: <n> not in the item list, in Next by item id (…)` for those it finds in Next, and `expect-next: cannot read <ref> by item id: …` for a read that fails.
 
 ## Propose and set the Next goal
 
@@ -221,8 +213,8 @@ Use this while a Now iteration runs, to prepare the next one. The road blocks al
 6. Read each chosen issue's state, labels and assignees again. Report any change since step 1. Check also the facts about the repository that each body states (files, folders, config keys) against the default branch. Report a stale fact. Do not edit the body without approval. When the facts of the chosen issues have moved, for example after a structural merge, offer a re-triage of them before step 7: `gvt-dev:triage-issues` in this session for an issue of the workspace's own repository, or a triage task as in "Triage the untriaged issues" whose prompt says not to change the iteration or the class. A triage task is not a worker of the goal.
 7. Ask once for the writes, with the exact text of each: the iteration title (`Iteration <N>: <goal> (<issues>)`), the issues whose class becomes `next`, with that title shown, and the README paragraph.
 8. Before the first write, run `scripts/next-readback.mjs --project <owner>/<N>` with no `--expect-next`, and save its output. It takes Now and Next from `gvt-fleet iteration list`, so it follows the recorded Now. Step 8.3 compares Now with this run. Then write in this order:
-   1. Write the approved title to a file in the work dir with the Write tool, and the issues to a refs file, one `owner/repo#N` per line. Run `scripts/set-next.mjs --project <owner>/<N> --title <title file> --refs <refs file>` as a dry run. It runs only `iteration list`. It prints the iteration layout, the title, the refs and a `would run:` line for each command, then `dry run: nothing written (add --apply)`. It prints `STOPPED: the project already has a Next iteration` and exits 1 when the project has a Next: a new iteration would then not become Next.
-   2. Run it with `--apply`. It runs `gvt-fleet iteration plan <owner>/<N> "<title>"` and checks that the new iteration is `next` with the title exactly, and that every other iteration kept its id, title, start date and duration. Then it runs `gvt-fleet class <ref> next` once for each issue, and checks each reply: `changed` or `noop`, class `next`, and the new iteration's id and title. It stops at the first check that fails, with `STOPPED:` and exit 1. The evidence is exit 0 and `OK` on its last line. It writes every reply of the CLI to `set-next-<owner>-<N>.log` in the work dir. The title comes from a file, so quotes and apostrophes need no shell quoting.
+   1. Write the approved title to a file in the work dir with the Write tool, and the issues to a refs file, one `owner/repo#N` per line. Run `scripts/set-next.mjs --project <owner>/<N> --title <title file> --refs <refs file>` as a dry run. It runs only `iteration list`. It prints the iteration layout, the title, the refs and a `would run:` line for each command, then `dry run: nothing written (add --apply)`. It prints `fresh: …` when the project has no Next iteration, and `resume: …` when the Next iteration already has exactly this title (see 8.2). It prints `STOPPED: the project already has a Next iteration with another title: …` and exits 1 when the Next has another title: a new iteration would then not become Next.
+   2. Run it with `--apply`. It runs `gvt-fleet iteration plan <owner>/<N> "<title>"` and checks that the new iteration is `next` with the title exactly, and that every other iteration kept its id, title, start date and duration. When it prints `resume:`, the Next iteration with this title already exists, because an earlier run stopped after the plan: it skips the plan and runs only the `class` calls. After a run that ended in `STOPPED:` at a `class` call, run the same command again, with the same title and refs files, once the cause is fixed. Then it runs `gvt-fleet class <ref> next` once for each issue, and checks each reply: `changed` or `noop`, class `next`, and the new iteration's id and title. It stops at the first check that fails, with `STOPPED:` and exit 1. The evidence is exit 0 and `OK` on its last line. It writes every reply of the CLI to `set-next-<owner>-<N>.log` in the work dir. The title comes from a file, so quotes and apostrophes need no shell quoting.
    3. Run `scripts/next-readback.mjs --project <owner>/<N> --expect-next <refs file>`. It exits 1 when Next differs from the list, and the evidence is `expect-next: missing 0; extra 0`. Compare its Now list with the run made before the writes: Now must not have changed. With `--expect-next`, the script prints its `expect-next:` line after the JSON, so a saved output is not JSON as a whole: parse it up to its last `}`.
    4. Write the approved paragraph to a file in the work dir with the Write tool. Run `scripts/readme-next.mjs --project <owner>/<N> --section "<current iteration heading>" --paragraph <file>` as a dry run, and compare `readme-<owner>-<N>.before.md` with `readme-<owner>-<N>.after.md` with `diff`. Only the `**Next.**` placeholder line may differ. When the section has no placeholder, which is the case after a promote, the script adds the paragraph after the section's last line, and the diff shows the paragraph and one blank line. It refuses when the section already sets Next. After the user's yes, run it with `--apply`. It reads the README back and exits 1 unless the readback is byte-identical.
 9. Report the housekeeping that the summary shows (issues with no road block, stale labels, untriaged issues), and ask before any write. `scripts/housekeeping.mjs --project <owner>/<N>` prints the mechanical findings (see "Housekeeping, batch 1"); run `scripts/dump.mjs` again first when a triage changed the project. Read each finding before you propose a write.
@@ -258,7 +250,7 @@ Use this when a block has grown past about 40 issues. The other blocks keep thei
 4. Run `scripts/save.mjs --defs blockdefs.json` as a dry run (step 2 of Save). Its count of values to write must equal the number of issues whose block changes. Any other count means a value was lost. Ask once for the write, and after the user's yes run it with `--apply`.
 5. Retire the old blocks with `scripts/options.mjs --project <owner>/<N> --retire <id>,<id> --note "Split <date> into <ids>."`, as a dry run first. The dry run prints which options it keeps for closed issues and which it removes. Then:
    - It refuses with exit 1 while an open item holds a retired block. Move that item first.
-   - A block that a closed item holds stays on the field, gray, with the description `<note> Kept for its closed issues.`, so that the closed item keeps its value.
+   - A block that a closed item or a draft item holds stays on the field, gray, with the description `<note> Kept for its closed issues.` (also when only a draft holds it), so that the item keeps its value.
    - A block that no item holds is removed.
    - It prints `nothing to change` and writes nothing when the blocks are already retired.
 
@@ -310,8 +302,8 @@ Use this when the user decides that the issues of one repository belong to anoth
    1. Adds the missing options to the target project, keeping every existing option id, and checks that no value changed.
    2. Adds each item to the target project and sets its value, 10 per call.
    3. Reads each value back by item id, and prints `<to> readback: <n>/<total> right`. When a value is wrong, it prints it and `<from> left untouched`, and exits 1 before any removal.
-   4. Removes the moved items from the old project, and sets the open issues of other repositories that hold a mapped option there to `Standalone`.
-   5. Removes each mapped option that no item of the old project holds any more, only when the re-read item list has the size that is expected. Otherwise it removes none and prints why. An option that an item still holds stays, and the script lists it.
+   4. Removes the moved items from the old project and reads each one back by item id. When a removed item can still be read, it prints `<from>: <n> removed items can still be read by id: …` and exits 1, before the next step. Then it sets the open issues of other repositories that hold a mapped option there to `Standalone`.
+   5. Removes each mapped option that no item of the old project holds any more, only when the re-read item list has the size that is expected. Otherwise it removes none and prints why. An option that an item still holds, a draft item included, stays, and the script lists it.
    6. Prints the readback of the old project.
 
    Closed items stay in the old project, so its iteration history keeps them.
@@ -338,7 +330,7 @@ The script takes `<after-promote|next-only> <owner/name> <slug>`, and optional `
 4. Ask once. After the user's yes, run the same command with `--apply`. It writes the prompt to `<workspace>/state/prompts/<owner>-<name>@<slug>.txt` and runs `dispatch --task <owner/name> <slug> --prompt-file <file>`. Add `--allow-self` only when the user says yes for the workspace's own repository (`coach.workspaceRepo` in `check-config`).
 5. Report the result of the dispatch from its output: `status`, `key`, `step` and `reason`. Say that the user can follow the worker with the coach skill. The script exits 0 when the task started, 1 on a failed read, a refusal or a failed dispatch, and 64 on usage.
 
-The script is not pre-approved in `allowed-tools`: a rule with a wildcard for the arguments would allow `--apply` too, so each call asks the user. Start one grooming task at a time.
+Start one grooming task at a time.
 
 ## The contract
 

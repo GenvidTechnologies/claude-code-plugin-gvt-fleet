@@ -112,7 +112,38 @@ export async function readItems(gh, project, fieldName) {
   }
 }
 
-const READ_ITEM_VALUE = `query ReadItemValue($id: ID!, $name: String!) {
+const READ_HELD = `query ReadHeldOptions($owner: String!, $number: Int!, $name: String!, $cursor: String) {
+  repositoryOwner(login: $owner) { ... on ProjectV2Owner { projectV2(number: $number) {
+    items(first: 100, after: $cursor) {
+      nodes { fieldValueByName(name: $name) { ... on ProjectV2ItemFieldSingleSelectValue { optionId } } }
+      pageInfo { hasNextPage endCursor }
+    }
+  } } }
+}`;
+
+/**
+ * The ids of the options that some item of the project holds, a draft item included. `readItems` skips a draft
+ * (it has no repository), so a check that asks whether an option may be removed reads this too.
+ * @returns {Promise<Set<string>>}
+ */
+export async function readHeldOptionIds(gh, project, fieldName) {
+  const held = new Set();
+  let cursor = null;
+  for (;;) {
+    const res = await gh.graphql(READ_HELD, { owner: project.owner, number: project.number, name: fieldName, cursor });
+    failIf(res, `cannot read the items of project ${project.owner}/${project.number}`);
+    const items = res.data?.repositoryOwner?.projectV2?.items;
+    if (!items) throw new Error(`cannot read the items of project ${project.owner}/${project.number}: not found`);
+    for (const n of items.nodes ?? []) {
+      const id = n?.fieldValueByName?.optionId;
+      if (id) held.add(id);
+    }
+    if (!items.pageInfo?.hasNextPage) return held;
+    cursor = items.pageInfo.endCursor;
+  }
+}
+
+const READ_ITEM_VALUE =`query ReadItemValue($id: ID!, $name: String!) {
   node(id: $id) { ... on ProjectV2Item { id fieldValueByName(name: $name) { ... on ProjectV2ItemFieldSingleSelectValue { name optionId } } } }
 }`;
 
@@ -123,6 +154,17 @@ async function readItemChoice(gh, itemId, fieldName) {
   if (!res.data?.node) throw new Error(`cannot read item ${itemId}: not found`);
   const v = res.data.node.fieldValueByName;
   return { name: v?.name ?? null, optionId: v?.optionId ?? null };
+}
+
+/**
+ * Whether the item is gone, read by item id: `node(id:)` of a deleted item is null. The project's item list is not
+ * used, because it can lag right after a write.
+ */
+export async function isItemGone(gh, itemId, fieldName) {
+  const res = await gh.graphql(READ_ITEM_VALUE, { id: itemId, name: fieldName });
+  if (res.data?.node?.id) return false;
+  if (res.data && res.data.node === null) return true;
+  throw new Error(`cannot read item ${itemId}: ${errText(res.errors) || 'no data'}`);
 }
 
 /** The option name that an item holds, or null. Read by item id, so it does not depend on the project's item list. */

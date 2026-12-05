@@ -256,7 +256,14 @@ function mergeGh(cfg) {
     }
     if (args[0] === 'pr' && args[1] === 'merge') {
       const fail = (s.mergeFails ?? [])[s.mergeAttempts++];
-      if (fail !== undefined) return { rc: 1, stdout: '', stderr: fail };
+      if (fail !== undefined) {
+        // `mergedOnFail`: GitHub applied the merge although the call reported an error.
+        if (s.mergedOnFail) {
+          s.state = 'MERGED';
+          s.merged = true;
+        }
+        return { rc: 1, stdout: '', stderr: fail };
+      }
       s.state = 'MERGED';
       s.merged = true;
       return { rc: 0, stdout: '', stderr: '' };
@@ -391,6 +398,34 @@ test('R235: merge-when-green retries a transient merge error once, and reports a
   const gh3 = mergeGh({ 'acme/app': { mergeFails: ['pull request is not mergeable'] } });
   assert.equal(await mergeWhenGreen(['acme/app', '7', '--apply'], { gh: gh3.gh, clock: fakeClock(), out: sink(), err: sink() }), 1);
   assert.equal(gh3.merges().length, 1, 'a failure that is not transient is not retried');
+});
+
+test('R243: merge-when-green counts a pull request as merged when a merge error is followed by the state MERGED', async () => {
+  // The error is not transient and the pull request reads MERGED afterwards.
+  const gh = mergeGh({ 'acme/app': { mergeFails: ['unexpected server answer'], mergedOnFail: true } });
+  const clock = fakeClock();
+  const out = sink();
+  assert.equal(await mergeWhenGreen(['acme/app', '7', '--apply'], { gh: gh.gh, clock, out, err: sink() }), 0);
+  assert.equal(gh.merges().length, 1, 'no second merge call');
+  assert.deepEqual(clock.sleeps, []);
+  assert.ok(out.text().includes('#7: MERGED'), out.text());
+});
+
+test('R243: merge-when-green without --apply does not wait for pending checks, even with --wait', async () => {
+  const gh = mergeGh({ 'acme/app': { checks: [[{ name: 'a', bucket: 'pending' }], PASS] } });
+  const clock = fakeClock();
+  const out = sink();
+  assert.equal(await mergeWhenGreen(['acme/app', '7', '--wait', '5'], { gh: gh.gh, clock, out, err: sink() }), 1);
+  assert.deepEqual(clock.sleeps, []);
+  assert.equal(gh.calls.filter((a) => a[1] === 'checks').length, 1, 'the checks were read once');
+  assert.ok(out.text().includes('checks pending; not merged (--wait waits only with --apply)'), out.text());
+});
+
+test('R243: wrap-merged counts the final pull request as merged when a merge error is followed by the state MERGED', async () => {
+  const t = wrapRun({ cfg: { 'acme/app': { mergeFails: ['unexpected server answer'], mergedOnFail: true } } });
+  assert.equal(await wrapMerged(['acme/app#1', '9', '--apply'], t.deps), 0);
+  assert.equal(t.gh.merges().length, 1);
+  assert.deepEqual(t.cli.wrapCalls().map((c) => c.args), [['wrap', 'acme/app#1', '--json']]);
 });
 
 test('R235: merge-when-green exits 64 for a bad repository, pull request number or wait, and 0 for a pull request that is already merged', async () => {

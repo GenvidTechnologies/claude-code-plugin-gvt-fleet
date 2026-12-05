@@ -39,10 +39,12 @@ const arg = (query, name) => {
 // updateProjectV2ItemFieldValue calls answers one {projectV2Item: {id}} per alias; a missing field is a NOT_FOUND error
 // on `repositoryOwner.projectV2.field` next to the rest of the data. `owner: 'user' | 'org'` sets the owner's __typename.
 // Operation names it answers: ReadSingleSelect (vars owner, number, name), ReadItems (owner, number, cursor),
-// CreateSingleSelect (projectId, name, options), UpdateOptions (fieldId, options), WriteValues (aliases i<k>/o<k> or
+// ReadHeldOptions (owner, number, name, cursor: every item, drafts included, no content), CreateSingleSelect (projectId, name, options), UpdateOptions (fieldId, options), WriteValues (aliases i<k>/o<k> or
 // literals), ReadItemValue (id), WriteReadme (projectId, readme), and AddProjectItem for addItem.
 export const OPTION_DESCRIPTION_LIMIT = 450;
 
+// `tamper(op, state, removed)` runs after DeleteProjectItem with the removed item, so a test can put it back.
+// An item given as { draft: true, optionId } is a draft: ReadItems lists it with content __typename DraftIssue.
 // DeleteProjectItem (projectId, itemId) removes an item from the project and records its id in `state.deleted`.
 // `tag` is put into the project, field and item ids, so that two fakes in one test can be told apart by id.
 export function fakeProject({ today, field = true, iterations = [], items = [], issues = {}, pageSize = 100, tamper = null, crossOrg = false, extra = {}, owner = 'user', singleName = 'Road block', options = [], readme = null, tag = '' }) {
@@ -52,7 +54,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     projectId: `PVT_fake${tag}`,
     fieldId: field === true ? 'PVTIF_fake' : null,
     iterations: iterations.map((it) => ({ ...it })),
-    items: items.map((it) => ({ id: `PVTI${tag}_${++n}`, key: it.key, iterationId: it.iterationId ?? null, optionId: it.optionId ?? null })),
+    items: items.map((it) => ({ id: `PVTI${tag}_${++n}`, key: it.key ?? `draft:${n}`, draft: it.draft === true, iterationId: it.iterationId ?? null, optionId: it.optionId ?? null })),
     issues: {},
     updates: [],
     ownerKind: owner === 'org' ? 'Organization' : 'User',
@@ -63,7 +65,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     valueWrites: [],
   };
   for (const [key, v] of Object.entries(issues)) state.issues[key] = { id: `I_${key}`, state: 'OPEN', ...v };
-  for (const it of state.items) state.issues[it.key] ??= { id: `I_${it.key}`, state: 'OPEN' };
+  for (const it of state.items) if (!it.draft) state.issues[it.key] ??= { id: `I_${it.key}`, state: 'OPEN' };
 
   const iter = (it) => ({ id: it.id, title: it.title, startDate: it.startDate, duration: it.duration });
   const fieldNode = () =>
@@ -125,12 +127,26 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
           projectV2: {
             items: {
               nodes: page.map((it) => {
+                if (it.draft) return { id: it.id, content: { __typename: 'DraftIssue' }, fieldValueByName: singleValue(it) };
                 const { repo, number: num } = parseKey(it.key);
                 const issue = state.issues[it.key];
                 return { id: it.id, content: { __typename: 'Issue', id: issue.id, number: num, state: issue.state, repository: { nameWithOwner: repo } }, fieldValueByName: singleValue(it) };
               }),
               pageInfo: { hasNextPage: more, endCursor: more ? String(start + pageSize) : null },
             },
+          },
+        },
+      });
+    },
+    // Every item, a draft included, with only its value of the field (no content).
+    ReadHeldOptions: (vars) => {
+      const start = vars.cursor ? Number(vars.cursor) : 0;
+      const page = state.items.slice(start, start + pageSize);
+      const more = start + pageSize < state.items.length;
+      return ok({
+        repositoryOwner: {
+          projectV2: {
+            items: { nodes: page.map((it) => ({ fieldValueByName: singleValue(it) })), pageInfo: { hasNextPage: more, endCursor: more ? String(start + pageSize) : null } },
           },
         },
       });
@@ -216,7 +232,7 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
         return { data: { node: null }, errors: [{ type: 'NOT_FOUND', path: ['node'], message: `Could not resolve to a node with the global id of '${vars.projectId}'` }] };
       }
       const repo = /^repo:(\S+)$/.exec(vars.q)?.[1]?.toLowerCase();
-      const mine = state.items.filter((it) => parseKey(it.key).repo.toLowerCase() === repo);
+      const mine = state.items.filter((it) => !it.draft && parseKey(it.key).repo.toLowerCase() === repo);
       const start = vars.cursor ? Number(vars.cursor) : 0;
       const page = mine.slice(start, start + pageSize);
       const more = start + pageSize < mine.length;
@@ -272,8 +288,9 @@ export function fakeProject({ today, field = true, iterations = [], items = [], 
     DeleteProjectItem: (vars) => {
       const at = vars.projectId === state.projectId ? state.items.findIndex((it) => it.id === vars.itemId) : -1;
       if (at < 0) return { data: { deleteProjectV2Item: null }, errors: [{ type: 'NOT_FOUND', path: ['deleteProjectV2Item'], message: `Could not resolve to a ProjectV2Item with the id '${vars.itemId}'` }] };
-      state.items.splice(at, 1);
+      const [gone] = state.items.splice(at, 1);
       state.deleted.push(vars.itemId);
+      tamper?.('DeleteProjectItem', state, gone);
       return ok({ deleteProjectV2Item: { deletedItemId: vars.itemId } });
     },
     SetItemIteration: (vars, query) => {

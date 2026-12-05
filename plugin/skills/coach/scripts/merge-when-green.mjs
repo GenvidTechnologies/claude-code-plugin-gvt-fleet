@@ -6,7 +6,9 @@
 // would do, and merges nothing. With --apply it merges with a squash only when every check passed or was
 // skipped (checksVerdict "pass" or "skipped"), then reads the pull request back and prints its state.
 // --wait <min> reads the checks again every 30 s, up to <min> minutes, while they are pending or none is
-// reported yet. A transient GitHub error on a gh call is retried once. The script deletes no branch.
+// reported yet. It waits only with --apply: a dry run reads the checks once. A transient GitHub error on a gh
+// call is retried once. After any merge error the script reads the pull request state, and a pull request that
+// reads MERGED counts as merged. The script deletes no branch.
 // Output: one "  <bucket>\t<check name>" line per check, then one line that starts with "#<pr>:".
 // Exit codes: 0 merged, already merged, or a dry run that would merge; 1 a check failed, no check or a check
 // still pending when the wait ended, the pull request is closed, a gh call failed, or the merge failed;
@@ -52,7 +54,9 @@ export async function main(argv, deps = {}) {
     return 1;
   }
 
-  const res = await waitForVerdict({ gh, repo, pr, waitMin, clock, log: (s) => say(s) });
+  // A dry run reads the checks once: it does not wait, as wrap-merged.mjs does not.
+  const effectiveWait = opts.apply === true ? waitMin : 0;
+  const res = await waitForVerdict({ gh, repo, pr, waitMin: effectiveWait, clock, log: (s) => say(s) });
   if (res.error !== undefined) {
     err.write(`${res.error}\n`);
     return 1;
@@ -64,7 +68,7 @@ export async function main(argv, deps = {}) {
     return 1;
   }
   if (verdict !== 'pass' && verdict !== 'skipped') {
-    say(`checks ${verdict}; not merged${waitMin > 0 ? ` (waited ${waitMin} min)` : ' (pass --wait <min> to wait)'}`);
+    say(`checks ${verdict}; not merged${effectiveWait > 0 ? ` (waited ${waitMin} min)` : waitMin > 0 ? ' (--wait waits only with --apply)' : ' (pass --wait <min> to wait)'}`);
     return 1;
   }
   if (opts.apply !== true) {

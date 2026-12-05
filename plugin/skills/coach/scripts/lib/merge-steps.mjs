@@ -75,19 +75,22 @@ export async function waitForVerdict({ gh, repo, pr, waitMin = 0, clock, log = (
 }
 
 /**
- * Squash-merge the pull request. `matchHead` (a commit id) makes gh refuse a head that moved. A transient
- * GitHub error is checked against the pull request's state (the failed call can have merged it) and the
- * merge is tried once more. Returns { ok: true } or { ok: false, failure }.
+ * Squash-merge the pull request. `matchHead` (a commit id) makes gh refuse a head that moved. After any merge
+ * error, transient or not, the pull request's state is read (the failed call can have merged it): MERGED counts
+ * as merged. A transient error with the pull request still OPEN is tried once more after a wait. Returns
+ * { ok: true } or { ok: false, failure }.
  */
 export async function squashMerge({ gh, repo, pr, matchHead = null, clock, log = () => {} }) {
   const args = ['pr', 'merge', String(pr), '--repo', repo, '--squash'];
   if (matchHead) args.push('--match-head-commit', matchHead);
   let r = await gh(args);
-  if (r.rc !== 0 && isTransientGhError(r.stderr)) {
-    log(`transient GitHub error: ${String(r.stderr).trim()}`);
+  if (r.rc !== 0) {
+    const transient = isTransientGhError(r.stderr);
+    if (transient) log(`transient GitHub error: ${String(r.stderr).trim()}`);
+    else log(`merge call failed: ${String(r.stderr ?? '').trim()}; reading the pull request state`);
     const now = await prView(gh, repo, pr, 'state');
     if (now?.state === 'MERGED') return { ok: true };
-    if (now?.state === 'OPEN') {
+    if (transient && now?.state === 'OPEN') {
       log(`still OPEN; merging again in ${MERGE_RETRY_MS / 1000} s`);
       await clock.sleep(MERGE_RETRY_MS);
       r = await gh(args);

@@ -1,7 +1,12 @@
 // Set one issue's `Road block` value in the repository's project.
 
 import { readIssueItem } from './projects.mjs';
-import { addItem, readItemValue, readSingleSelect, writeValues } from './project-fields.mjs';
+import {
+  addItem,
+  readItemValue,
+  readSingleSelect,
+  writeValues,
+} from './project-fields.mjs';
 
 export const ROAD_BLOCK_FIELD = 'Road block';
 

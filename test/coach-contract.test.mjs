@@ -34,7 +34,14 @@ import { createFakeGh } from './fakes/fake-gh.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
 import { github, LABEL } from './helpers/fake-github.mjs';
 import { dispatchSandbox, NOW, seedTaskLease } from './helpers/dispatch-sandbox.mjs';
-import { addNestedWorktree, commitFile, fwd, g, halfRemoveWorktree, makeTempDir } from './helpers/git-sandbox.mjs';
+import {
+  addNestedWorktree,
+  commitFile,
+  fwd,
+  g,
+  halfRemoveWorktree,
+  makeTempDir,
+} from './helpers/git-sandbox.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
 process.removeAllListeners('warning');

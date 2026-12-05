@@ -24,7 +24,12 @@ import {
 import { trustKey } from '../plugin/cli/lib/trust.mjs';
 import { LABEL } from './helpers/fake-github.mjs';
 import { dispatchSandbox, NOW, seedTaskLease } from './helpers/dispatch-sandbox.mjs';
-import { fwd, g, git, pushCommit } from './helpers/git-sandbox.mjs';
+import {
+  fwd,
+  g,
+  git,
+  pushCommit,
+} from './helpers/git-sandbox.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
 process.removeAllListeners('warning');

@@ -31,7 +31,12 @@ import {
   worktreeRemoveCommand,
   wrapCommand,
 } from '../lib/commands.mjs';
-import { ConfigError, effectiveRepoSettings, loadConfig, validateBranchRecord } from '../lib/config.mjs';
+import {
+  ConfigError,
+  effectiveRepoSettings,
+  loadConfig,
+  validateBranchRecord,
+} from '../lib/config.mjs';
 import { defaultPrompt } from '../lib/dispatch.mjs';
 import { findWorkspace } from '../lib/workspace.mjs';
 

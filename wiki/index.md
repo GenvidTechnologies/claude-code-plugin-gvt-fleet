@@ -11,6 +11,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [gvt-fleet command reference](coordinator.md) - Entry page of the gvt-fleet command reference: usage, global flags, exit codes, where state lives, the workflows, recovery and safety, with links to one page per command group.
 * [Command reference pages](coordinator/index.md) - One page per command group, and the coach skill contract.
 * [Local config](configuration.md) - Reference for the two committed config files, config/repos.json and config/branches.json.
+* [Skill scripts](skill-scripts.md) - Reference of the scripts that the coach skill and the groom skill ship: how a script finds its workspace and work folder, and for each script its usage, what it reads and writes, its dry run, its readback and evidence line, and its exit codes. Also points to the road-block command.
 
 ## Design
 

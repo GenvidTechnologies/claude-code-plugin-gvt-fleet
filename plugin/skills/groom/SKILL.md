@@ -315,7 +315,7 @@ Use this when the user decides that the issues of one repository belong to anoth
    6. Prints the readback of the old project.
 
    Closed items stay in the old project, so its iteration history keeps them.
-6. Read the last line it prints, `items in <to> whose repository maps elsewhere: …`. GitHub's "auto-add sub-issues" workflow adds the sub-issues of each issue added to a project, and it can lag. A listed item is a stray. Run the dry run again later, and remove each stray from the target project only after the user agrees.
+6. Read the line `items in <to> whose repository maps elsewhere: …`. The script prints it after it reads both projects, and with `--apply` once more as its last line. GitHub's "auto-add sub-issues" workflow adds the sub-issues of each issue added to a project, and it can lag. A listed item is a stray. Run the dry run again later, and remove each stray from the target project only after the user agrees.
 7. Update the README of both projects: the repository list, the road-block table and a dated note of the move. Then run `gvt-fleet sync` and `gvt-fleet ready --all`, and check the class of the moved issues.
 
 Exit codes of `move.mjs`: 0 moved (or a dry run); 1 an item with no target, a refusal, a GitHub failure or a value that reads back wrong; 2 the config does not map `--repo` to `--to`; 64 usage.

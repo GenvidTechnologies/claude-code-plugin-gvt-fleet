@@ -12,7 +12,12 @@ import {
 import { checkTaskSlug, parseLeaseKey } from './worker-key.mjs';
 import { openCacheDb } from './cache-db.mjs';
 import { ClaimsVersionError, openClaimsDb } from './claims-db.mjs';
-import { BranchSetError, listRecorded, listUnknown, setBranch } from './branches.mjs';
+import {
+  BranchSetError,
+  listRecorded,
+  listUnknown,
+  setBranch,
+} from './branches.mjs';
 import {
   ClaimError,
   claimIssue,
@@ -27,8 +32,10 @@ import {
   classOfRow,
   groupByClass,
   issuesOfClass,
+  projectOf,
   setClass,
 } from './classes.mjs';
+import { setRoadBlock } from './road-block.mjs';
 import {
   IterationRefusal,
   endDay,
@@ -106,7 +113,7 @@ export async function syncCommand(ctx, args) {
   const extract = await loadExtract();
   const cache = await openCacheDb(path.join(ctx.stateDir, 'cache.db'));
   try {
-    const gh = createGh({ run: ctx.run ?? run });
+    const gh = createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     const summary = await runSync({ gh, clock: ctx.clock ?? realClock, config }, { cache, full: args.includes('--full'), extract, branchRecord: record });
     for (const r of summary.repos) ctx.err(`${r.repo}: ${r.mode}${r.reason ? ` (${r.reason})` : ''}, ${r.pages} pages, ${r.issues} issues`);
     for (const e of summary.errors) ctx.err(`${e.repo}: sync failed: ${e.message}`);
@@ -502,7 +509,7 @@ async function withClaims(ctx, fn) {
   }
   try {
     const [{ run }, { createGh }, { realClock }] = await Promise.all([import('./proc.mjs'), import('./gh.mjs'), import('./clock.mjs')]);
-    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run });
+    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     return await fn({ ...loaded, cache, claims, gh, clock: ctx.clock ?? realClock, run: ctx.run ?? run });
   } catch (e) {
     if (e instanceof ClaimError) {
@@ -570,7 +577,7 @@ async function withCacheAndGh(ctx, fn) {
   const cache = await openCacheDb(path.join(ctx.stateDir, 'cache.db'));
   try {
     const [{ run }, { createGh }] = await Promise.all([import('./proc.mjs'), import('./gh.mjs')]);
-    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run });
+    const gh = ctx.gh ?? createGh({ run: ctx.run ?? run, sleep: ctx.clock?.sleep });
     return await fn({ ...loaded, cache, gh });
   } catch (e) {
     if (e instanceof ClaimError) {
@@ -603,6 +610,35 @@ export async function classCommand(ctx, args) {
       r.status === 'changed' ? `${ref.key}: ${r.class}${where} (was ${r.previous})` : r.status === 'noop' ? `${ref.key}: noop (${r.class})` : `${ref.key}: ${r.status}`;
     printResult(ctx, r, line);
     return r.status === 'changed' || r.status === 'noop' ? 0 : EXIT_RUNTIME;
+  });
+}
+
+export async function roadBlockCommand(ctx, args) {
+  const apply = args.includes('--apply');
+  const rest = args.filter((a) => a !== '--apply');
+  if (rest.length !== 2 || rest.some((a) => a.startsWith('--'))) {
+    ctx.err('usage: gvt-fleet road-block <ref> <option> [--apply]');
+    return EXIT_USAGE;
+  }
+  return withCacheAndGh(ctx, async ({ config: rawConfig, cache, gh }) => {
+    const config = applyOverlays(rawConfig, cache);
+    const ref = parseClaimRef(rest[0], config);
+    const projectName = projectOf(config, ref.repo);
+    if (!projectName) throw new ClaimError(`${ref.repo}: no project in the config; set "project" on its entry`, EXIT_CONFIG);
+    const project = parseProject(projectName);
+    const r = await setRoadBlock(gh, { key: ref.key, project, option: rest[1], apply });
+    ctx.log.append({ event: 'road-block', key: ref.key, status: r.status, option: r.option, previous: r.previous, addedToProject: r.addedToProject });
+    if (r.status === 'refused' || r.status === 'failed') ctx.err(`${ref.key}: ${r.status}: ${r.reason}`);
+    const from = r.previous ?? 'none';
+    let line;
+    if (r.status === 'changed') line = `${ref.key}: ${from} -> ${r.option}`;
+    else if (r.status === 'noop') line = `${ref.key}: already ${r.option}`;
+    else if (r.status === 'dry-run') {
+      const note = r.wouldAdd ? 'would add the issue to the project' : r.wouldWrite ? 'would write' : 'already set';
+      line = `${[...r.options.map((o) => `  ${o}`), `${ref.key}: ${from} -> ${r.option} (${note})`].join('\n')}`;
+    } else line = `${ref.key}: ${r.status}`;
+    printResult(ctx, r, line);
+    return r.status === 'refused' || r.status === 'failed' ? EXIT_RUNTIME : 0;
   });
 }
 

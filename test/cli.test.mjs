@@ -8,7 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openCacheDb } from '../plugin/cli/lib/cache-db.mjs';
-import { branchesCommand, readyCommand, syncCommand, whyCommand } from '../plugin/cli/lib/commands.mjs';
+import {
+  branchesCommand,
+  readyCommand,
+  syncCommand,
+  whyCommand,
+} from '../plugin/cli/lib/commands.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
 process.removeAllListeners('warning');
@@ -215,7 +220,7 @@ test('NF-cli: every subcommand prints its own help with --help', () => {
   assert.equal(top.code, 0);
   const block = top.out.split('Commands:\n')[1].split('\n\n')[0];
   const names = block.split('\n').map((l) => l.slice(2, 20).trim());
-  assert.equal(names.length, 24);
+  assert.equal(names.length, 25);
   for (const name of names) {
     const h = cli([...name.split(' '), '--help']);
     assert.equal(h.code, 0, `${name}: ${h.err}`);

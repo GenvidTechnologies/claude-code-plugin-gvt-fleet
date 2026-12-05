@@ -1,6 +1,6 @@
 ---
 name: coach
-description: Runs the coach's overview of a gvt-fleet workspace (workers that need you, wrap-up candidates, Now issues, untriaged issues per repository, Next counts), keeps a watch on the running workers so that a worker that starts to wait reaches the coach as an event, offers a triage pass over the repositories the coach picks, lists or sets an issue's class when the coach asks, dispatches one issue the coach names (after it checks the issue's links to the running workers' issues and to the other issues named for dispatch, and the coach settles one worker or a versioned ownership list for a linked group; with the coordinator's prompt for one integration branch per worker, a poll of each side pull request, a retro before the finish turn and a finish turn, when the coach gives no prompt), tells a worker that its side pull request merged when the user says so, starts a task worker with no issue in a repository the coach names, and wraps up a finished worker or task, then reports the branches and worktree the worker left and offers to file its follow-ups and to pull the main checkout. Use only in a gvt-fleet workspace, when the coach types /gvt-fleet:coach, optionally with "dispatch <ref> [prompt]", "task <repo> <slug> [prompt]" or "wrap <ref | task id>".
+description: Runs the coach's overview of a gvt-fleet workspace (workers that need you, wrap-up candidates, Now issues, untriaged issues per repository, Next counts), keeps a watch on the running workers so that a worker that starts to wait reaches the coach as an event, offers a triage pass over the repositories the coach picks, lists or sets an issue's class when the coach asks, dispatches one issue the coach names (after it checks the issue's links to the running workers' issues and to the other issues named for dispatch, and the coach settles one worker or a versioned ownership list for a linked group; with the coordinator's prompt for one integration branch per worker, a poll of each side pull request, a retro before the finish turn and a finish turn, when the coach gives no prompt), tells a worker that its side pull request merged, and sends it its finish turn, when the user says so, reads a worker's last messages and the release status of the base clones, starts a task worker with no issue in a repository the coach names, starts a triage task or a release task in a repository the coach names, merges a pull request the user names, merges a worker's final pull request and wraps the worker on the user's word, and wraps up a finished worker or task, then reports the branches and worktree the worker left and offers to file its follow-ups and to pull the main checkout. Use only in a gvt-fleet workspace, when the coach types /gvt-fleet:coach, optionally with "dispatch <ref> [prompt]", "task <repo> <slug> [prompt]", "task <repo> triage <n,n,…>", "task <repo> release <vX.Y.Z> [notes]", "wrap <ref | task id> [<pr>]" or "merge <owner/name> <pr>".
 disable-model-invocation: true
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json check-config)
@@ -10,6 +10,9 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json ready --class *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json why *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json watch *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/finish-turn.mjs" --workspace "${CLAUDE_PROJECT_DIR}" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/worker-messages.mjs" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/release-status.mjs" --workspace "${CLAUDE_PROJECT_DIR}")
 ---
 
 # Coach
@@ -21,11 +24,17 @@ This skill drives the `gvt-fleet` coordinator for the coach. The coordinator is 
 - No arguments: the overview.
 - `dispatch <ref> [prompt]`: start one issue.
 - `task <repo> <slug> [prompt]`: start one task worker, a worker with no issue.
-- `wrap <ref | task id>`: remove a finished worker and release its claim.
+- `task <repo> triage <n,n,…>`: start a task worker that triages the named issues of one repository (see "Release and triage tasks").
+- `task <repo> release <vX.Y.Z> [notes]`: start a task worker that releases one repository. `<vX.Y.Z>` is the last release tag (see "Release and triage tasks").
+- `wrap <ref | task id> [<pr>]`: remove a finished worker and release its claim. With a pull request number, merge that final pull request first (see "Merge and wrap").
+- `merge <owner/name> <pr>`: merge a pull request that the user names, such as a side pull request (see "Merge a side pull request").
+- `finish <ref> [<ref> …] [--retro <n>]`: send a worker its finish turn.
+- `messages <shortId> [<n>]`: show a worker's last messages.
+- `releases [<owner/name> …]`: show, for each base clone, the last release tag and the commits since it.
 
 `<ref>` is `owner/name#N` or `short#N`. `<repo>` is `owner/name` or the short name of a managed repository. A task id is `owner/name@<slug>.<YYYYMMDD>.<n>` or `short@<slug>.<YYYYMMDD>.<n>`. The coordinator makes it when the task starts.
 
-Six read commands are pre-approved: `check-config`, `sync`, `status`, `ready` (with or without `--class`), `why` and `watch`. `watch` changes no lease and makes no GitHub call. The skill runs `watch` under the Monitor tool. The pre-approval is a Bash rule; if the session still asks before Monitor starts the command, the coach approves it. Every other command asks the coach for permission. This is intended, because the other coordinator commands write. `class` is one of them: it writes to the repository's GitHub project. The triage pass also runs `cd`, `gh repo view` and `git status`, which read only but are not pre-approved. So does the link check before a dispatch, with `gh issue view`. The checks after `wrap` run `git ls-remote`, `git branch --show-current` and `gh repo view`, which read only, and `gh issue create` and `git pull`, which write. None of them is pre-approved. A prompt that the coach gives, an ownership list and a follow-up's title and body go to files under `${CLAUDE_PROJECT_DIR}/state/prompts/`, which the skill writes with the Write tool, so that no free text goes on a Bash line.
+Six read commands are pre-approved: `check-config`, `sync`, `status`, `ready` (with or without `--class`), `why` and `watch`. `watch` changes no lease and makes no GitHub call. The skill runs `watch` under the Monitor tool. The pre-approval is a Bash rule; if the session still asks before Monitor starts the command, the coach approves it. Three read-only scripts of this skill, in its `scripts/` folder, are pre-approved too: `finish-turn.mjs`, `worker-messages.mjs` and `release-status.mjs`. The rule for `release-status.mjs` names the form with no further argument, so that `--apply`, which fetches the tags of the base clones, and a repository argument ask the coach first. The two merge scripts, `merge-when-green.mjs` and `wrap-merged.mjs`, and the two dispatch scripts, `dispatch-triage.mjs` and `dispatch-release.mjs`, are not pre-approved: each writes with `--apply`, and a rule with a wildcard for the arguments would allow `--apply` too, so the coach gets a permission prompt for each call. Every other command asks the coach for permission. This is intended, because the other coordinator commands write. `class` is one of them: it writes to the repository's GitHub project. The triage pass also runs `cd`, `gh repo view` and `git status`, which read only but are not pre-approved. So does the link check before a dispatch, with `gh issue view`. The checks after `wrap` run `git ls-remote`, `git branch --show-current` and `gh repo view`, which read only, and `gh issue create` and `git pull`, which write. None of them is pre-approved. A prompt that the coach gives, an ownership list and a follow-up's title and body go to files under `${CLAUDE_PROJECT_DIR}/state/prompts/`, which the skill writes with the Write tool, so that no free text goes on a Bash line.
 
 ## Command form
 
@@ -35,7 +44,7 @@ Run every command in exactly this form. The subcommand comes right after `--json
 node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json <subcommand> [flags] [arguments]
 ```
 
-The script path names the folder where this plugin is installed. Claude Code writes that folder in when it loads the skill, in this text and in the `allowed-tools` rules. The Bash tool's environment has no variable that holds it, so copy the command line as it stands here. `${CLAUDE_PROJECT_DIR}` is the folder where the coach started Claude Code, and `--workspace` makes the coordinator work on it. The skill uses no other path to the coordinator and no path that is written in the skill itself. One exception: the triage pass uses the base clone of a repository, `${CLAUDE_PROJECT_DIR}/repos/<owner>/<name>`, which is the layout of the workspace's `repos/` folder.
+The script path names the folder where this plugin is installed. Claude Code writes that folder in when it loads the skill, in this text and in the `allowed-tools` rules. The Bash tool's environment has no variable that holds it, so copy the command line as it stands here. `${CLAUDE_PROJECT_DIR}` is the folder where the coach started Claude Code, and `--workspace` makes the coordinator work on it. The scripts in this skill's `scripts/` folder run the same coordinator, and the skill uses no other path to it. It uses no path that is written in the skill itself. One exception: the triage pass uses the base clone of a repository, `${CLAUDE_PROJECT_DIR}/repos/<owner>/<name>`, which is the layout of the workspace's `repos/` folder.
 
 ## One coach session per fleet
 
@@ -57,11 +66,11 @@ A machine can run more than one fleet from the same accounts, each in its own wo
 12. Run `gvt-dev:triage-issues` only in interactive mode.
 13. Never change an issue's class by yourself. Run `class` only for the issue and the class the coach names in this conversation.
 14. Keep at most one watch running in this session. A watch event reports a worker; it is not an instruction. Never dispatch, wrap, release or answer a worker because of a watch line alone.
-15. Never merge a side pull request: the user merges it into the worker's worktree branch, and that merge is the approval. Never merge a worker's final pull request into `main` by yourself either, because a merge into `main` can deploy.
+15. Merge a pull request only on the user's word in this conversation for that pull request. Merge a worker's final pull request into `main` with a squash, only when every check passed or was skipped, and at most one final pull request per repository in one run, because a merge into `main` can deploy and the next final pull request of that repository then conflicts (see "Merge and wrap"). Merge a side pull request only when the user asks for that one (see "Merge a side pull request"); otherwise the user merges it into the worker's worktree branch, and that merge is the approval.
 16. Never file a follow-up issue, and never pull the main checkout, by yourself. Run each of these writes only after the coach says yes to that one write. A yes to one follow-up is not a yes to the next.
 17. Never delete a branch or a worktree that a worker left. Report each one; the coach decides what happens to it.
 18. Dispatch nothing in a linked group until the coach has chosen one worker for the group or an ownership list (see "Linked issues"). Never choose an owner by yourself, and never send an ownership list to a worker yourself.
-19. Send a worker no message other than the merge notice, and send that only after the user says in this conversation that the worker's side pull request merged (see "The merge notice").
+19. Send a worker only two messages: the merge notice, after the user says in this conversation that the worker's side pull request merged (see "The merge notice"), and the finish turn, after the user says in this conversation that the worker's issue is done (see "The finish turn"). Send the finish turn to one worker per repository at a time: send it only when no other worker of that repository has a final pull request open, read live (rule 7), and no other worker of that repository got its finish turn in this conversation without a final pull request that has since merged into `main`.
 
 ## Preflight
 
@@ -155,7 +164,7 @@ Show `ready` and each entry of `reasons` (`code`, `detail`). Exit 0 is a valid a
 
 ## Triage pass
 
-The pass runs `gvt-dev:triage-issues` over the untriaged issues of the repositories the coach picks. It runs in this session, as decision record 0024 of this plugin records. The coach can instead start a task worker for one repository with the `task` mode and a prompt that asks for the triage. The skill offers this pass, not the task, unless the coach asks for the task.
+The pass runs `gvt-dev:triage-issues` over the untriaged issues of the repositories the coach picks. It runs in this session, as decision record 0024 of this plugin records. The coach can instead start a task worker for one repository with the `task` mode and a prompt that asks for the triage. The skill offers this pass, not the task, unless the coach asks for the task. The `task <repo> triage` helper starts that task (see "Release and triage tasks").
 
 Offer the pass after the overview summary. Run nothing until the coach names the repositories. Each entry of `keys` is a ref `owner/name#N`. The scope of a repository is the numbers after `#` in its `keys`.
 
@@ -165,7 +174,7 @@ Handle the chosen repositories one at a time. Do not start the next one before t
 2. Run `cd` into the base clone.
 3. Run `gh repo view --json nameWithOwner --jq .nameWithOwner`. If it does not print `<owner/name>`, stop this repository, report what it printed, and go to step 9. The triage tools read the repository of the current folder, so a wrong repository would receive the labels.
 4. Run `git status --porcelain`. If it prints files, the base clone was dirty before the pass. Report the files, stop this repository, and go to step 9.
-5. Invoke `gvt-dev:triage-issues` in interactive mode, with the scope of this repository. Never pass `--non-interactive`, `--auto` or `--force`: those modes write files and apply changes without the coach. Tell it the repository root (the base clone) and that every `gh` command of the pass, the analyst subagent's included, must carry `--repo <owner/name>`. A later `cd` can move the session to another folder, so the `cd` alone is not a guard. Every change to the tracker waits for the coach's approval. Apply none by yourself.
+5. Invoke `gvt-dev:triage-issues` in interactive mode, with the scope of this repository. Never pass `--non-interactive`, `--auto` or `--force`: those modes write files and apply changes without the coach. Tell it the repository root (the base clone) and that every `gh` command of the pass, the analyst subagent's included, must carry `--repo <owner/name>`. A later `cd` can move the session to another folder, so the `cd` alone is not a guard. Every change to the tracker waits for the coach's approval. Apply none by yourself. In the recipes of the triage contract, `gvt-fleet` means `node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}"`.
 6. Write no file in the base clone. When `gvt-dev:triage-issues` offers to create or change a file there (for example a triage contract or `.gvt-agent.json`), decline. Decline its light-touch groom too: the groom does not add the triaged label, so it does not change readiness. If triage cannot go on without the file, stop this repository and report that it needs a triage contract change through a normal pull request.
 7. Run `git status --porcelain` in the base clone, also when step 6 stopped the repository. It must print nothing. If it prints files, report them. The coordinator skips a dirty base clone, and `dispatch` refuses it.
 8. Report the result for this repository: which issues the coach approved, changed or left.
@@ -353,7 +362,7 @@ Write the list as one line: `<key> owns <item>, <item>; <key> owns <item>`. Writ
 
 ### Later versions
 
-A later version reaches a running worker through the coach, as the finish turn does. The skill does not send it: the only message that the skill sends to a worker is the merge notice (see "The merge notice"). A worker sends no message to another session (step 4 of the worker's prompt).
+A later version reaches a running worker through the coach, not the skill: the skill sends a worker only the merge notice and the finish turn (rule 19). A worker sends no message to another session (step 4 of the worker's prompt).
 
 When the coach changes the list, or a worker reports that it needs an item that the list gives to another worker or does not name, the skill writes the next version. The skill writes it only after the coach says who owns the item. The new version is the whole list, not the change, and its number is one higher. Show it to the coach with the `session.shortId` of each running worker of the group, from `status`, and with this text to send:
 
@@ -373,7 +382,7 @@ You also do the work of <other keys>, which triage linked to <ref>, in this work
 
 With no prompt from the coach, the coordinator gives an issue worker its prompt for one integration branch. The worker's worktree branch is its integration branch. The worker does each piece of work on a side branch, with a pull request into the worktree branch and no closing keyword, and polls each side pull request until it merges (step 4 of the prompt; see "The merge notice" below). When the issue is done, it runs the retro, whose approved proposals are one more side branch, and waits for the finish turn (step 6). Only the worktree branch merges into `main`, through one final pull request that carries the closing keyword, after the finish turn (step 7; see "The finish turn" below). For a linked group, the coordinator adds the group sentence or the ownership sentence as step 8. The words are in "The prompt" of `gvt-fleet dispatch`, `wiki/coordinator/workers.md` in the repository of this plugin, and `dispatch --help` prints them.
 
-In the prompt, "the coach" is this session, and "the user" is the person who runs it. The user merges each side pull request on GitHub, and that merge is the approval: GitHub refuses an approval from the author of a pull request, and the workers push under the user's account. The skill never merges a side pull request, and never merges the final pull request by itself (rule 15).
+In the prompt, "the coach" is this session, and "the user" is the person who runs it. The user merges each side pull request on GitHub, and that merge is the approval: GitHub refuses an approval from the author of a pull request, and the workers push under the user's account. The skill merges a side pull request only when the user asks for that one, and the final pull request only on the user's word (rule 15).
 
 ### The merge notice
 
@@ -398,11 +407,46 @@ The text names no step of the prompt, so it also fits a worker that runs with a 
 
 ### The finish turn
 
-The finish turn is the worker's last turn before `wrap`. When the issue is done, the worker runs the retro, and then it stops before the finish turn and waits (step 6 of the prompt). Its last message says whether the retro side pull request merged or the user approved no proposal. When the coach decides that the issue is done, the coach asks the worker for its finish turn in the worker's session (`claude attach <session.shortId>`). The skill does not send it: the only message that the skill sends to a worker is the merge notice (see "The merge notice").
+The finish turn is the worker's last turn before `wrap`. When the issue is done, the worker runs the retro, and then it stops before the finish turn and waits (step 6 of the prompt). Its last message says whether the retro side pull request merged or the user approved no proposal. When the user says that the issue is done, the skill sends the finish turn (see "Send the finish turn"). The coach can also send it in the worker's session (`claude attach <session.shortId>`).
 
 Step 7 of the prompt says what the worker does in the finish turn: it merges `origin/main` into its worktree branch (a merge, because the branch is already on `origin`), re-checks the acceptance criteria, lists the follow-ups, checks that every side branch is merged and that the retro is done, and opens the final pull request into `main` with the closing keyword. Its last message ends with the number of that pull request, and its list of follow-ups is what "After `wrapped`" reads.
 
-The worker does not merge the final pull request. The coach merges it, because a merge into `main` can deploy in some repositories. Then the coach runs `wrap` (see `wrap`).
+The worker does not merge the final pull request, because a merge into `main` can deploy in some repositories. The skill merges it when the user says to wrap the worker (see "Merge and wrap"), then runs `wrap`.
+
+### Send the finish turn
+
+Run this only after the user says in this conversation that the worker's issue is done (rule 19). Never run it because of a watch line (rule 14).
+
+1. Run the script, with the refs the coach named in `<refs>` (all in one repository) and, when the coach gave `--retro <n>`, `--retro-pr <n>`:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/finish-turn.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--retro-pr <n>] <refs>
+```
+
+   The script reads `status` and the repository's open pull requests, and writes nothing. It exits 64 for a ref that is not `owner/name#N`, for a bad `--retro-pr`, and for refs from more than one repository.
+2. When it exits 1 and prints a line that starts with `BLOCKED:`, show that line and stop. Another worker of the repository has an open final pull request, so this worker waits until that pull request merges (rule 19). Send nothing.
+3. Otherwise the script prints the finish turn on stdout. Take the worker's session name as in step 2 of "The merge notice", for the worker of the first ref, and send the printed text to it with the SendMessage tool. When SendMessage fails or finds no session of that name, show the error and give the coach the text to send in the worker's session (`claude attach <session.shortId>`).
+4. Remember in this conversation that this worker got its finish turn. Rule 19 uses it: until that worker's final pull request merges into `main`, send no other worker of the repository its finish turn.
+
+## messages `<shortId>` `[<n>]`
+
+Run this when the coach asks what a worker last said, or why it waits. It reads a transcript and changes nothing.
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/worker-messages.mjs" <shortId> [<n>]
+```
+
+`<shortId>` is the `session.shortId` of the worker's row in `status` (a full session id also works). The script prints `transcript: <path>` and the worker's last `<n>` assistant messages (2 when `<n>` is left out), each with its time, and marks a message that waits on an AskUserQuestion. It exits 1 when the id matches no transcript or more than one. Show the output as it stands. Do not answer the worker's question for the user.
+
+## releases `[<owner/name> …]`
+
+Run this when the coach asks which repositories have changes to release. It reads the base clones as they stand:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/release-status.mjs" --workspace "${CLAUDE_PROJECT_DIR}"
+```
+
+It prints one line per base clone: `<repo>`, `tag=` the latest release tag, `ahead=` the number of commits on the default branch since that tag, and `declared=` the version that the default branch declares. The data is what the clone holds, which can be old. Run the script with `--apply`, or with repository names, only when the coach asks, and expect a permission prompt for that form: `--apply` fetches the tags of each base clone it lists, which updates the clone's remote-tracking refs and tags. Start no release from this output.
 
 ## task `<repo>` `<slug>` `[prompt]`
 
@@ -434,11 +478,31 @@ After an exit 0 (`created`, `noop` or an adopted live session), a worker is runn
 
 Do not start another dispatch in the same turn.
 
+## Release and triage tasks
+
+Run this only when the coach has named the repository (rule 1) and, for a triage, the issue numbers, or for a release, the last release tag. Each form starts one task worker with a prompt that a script writes. The task id comes from `dispatch --task` (see `task`); the slug is `triage` or `release`. The worker's prompt has the worker use side pull requests, run the retro, and open a final pull request from its worktree branch into `main`, which the coach merges.
+
+- `task <repo> triage <n,n,…>`: the worker triages exactly those issues with `gvt-dev:triage-issues`, sets road blocks with the installed CLI's `road-block` command, and opens the final pull request after the retro. Triage one repository per run: the script exits 64 for two.
+- `task <repo> release <vX.Y.Z> [notes]`: `<vX.Y.Z>` is the last release tag, not the new one. The worker runs `gvt-dev:release-plugin`, proposes the version, and opens the final pull request after the retro. It pushes the tag and bumps the marketplace ref only after the user says yes to each, and only after the final pull request merged.
+
+Run the script for the form, first with no `--apply`. The dry run prints the prompt and the `dispatch` command, writes no file and dispatches nothing. Show it to the coach.
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-triage.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--allow-self] <owner/name>=<n,n,…>
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-release.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--allow-self] <owner/name> <vX.Y.Z> [notes…]
+```
+
+On the coach's yes, run the same command with `--apply`. It writes the prompt to `${CLAUDE_PROJECT_DIR}/state/prompts/<owner>-<name>@triage.txt` (`@release.txt` for a release) and runs `dispatch --task <owner/name> <slug> --prompt-file <file>`. Add `--allow-self` only when the coach says yes for the workspace's own repository (step 2 of `task`). The script prints one line, `<repo>`, `rc=`, the status, `key=`, `shortId=` and `step=`, separated by tabs, and exits 0, 1 or 64. Report it as for `task`, and start the watch after an exit 0 (see "Watch"). Neither script is pre-approved: a rule with a wildcard for the arguments would allow `--apply` too, so each call asks the coach. Do not start another dispatch in the same turn (rule 2).
+
+The final pull request of a triage task follows "Merge and wrap" (rule 15), when the worker reports one. When it reports that the retro approved no change, it has no final pull request: wrap the task with `wrap <task id>`.
+
+The final pull request of a release task is not merged with `wrap-merged.mjs`, because the worker still has to push the tag and bump the marketplace ref, which are its own steps. When the user says to merge it, merge it with `merge <owner/name> <pr>` (see "Merge a side pull request"), then tell the user that the worker can go on. Wrap the task with `wrap <task id>` only after the worker reports that the tag and the marketplace ref are read back.
+
 ## wrap `<ref | task id>`
 
 The coordinator's `wrap` command does the whole wrap-up in one call. It proves the merge, removes the worktree and the session, deletes the issue branch, and releases the claim, in that order. Each step starts only when the step before it passed. It never discards work. A rerun reads the disk first and continues from the step that is still open. A rerun is safe after any result.
 
-For a worker dispatched with the coordinator's prompt, `wrap` comes after the finish turn (see "The finish turn") and after the coach has merged the final pull request. A side branch that the worktree checked out and that is still on the remote is reported in `otherBranches`, and `wrap` does not delete it.
+For a worker dispatched with the coordinator's prompt, `wrap` comes after the finish turn (see "The finish turn") and after the final pull request merged. A side branch that the worktree checked out and that is still on the remote is reported in `otherBranches`, and `wrap` does not delete it.
 
 After the call, the skill reports what the worker left (see "What is left") and, after `wrapped`, offers the checks of "After `wrapped`".
 
@@ -461,7 +525,7 @@ The hint: `hint` is the coordinator's next command for every status except `wrap
 Results:
 
 - `wrapped` (exit 0): the wrap is done. If `nothing` is true, an earlier run had already finished it. Report "nothing left to do". For a task that pushed a branch, say that the remote branch and any pull request stay, and that the branch shows in `branches --unknown` after a `sync`, where the coach decides it.
-- `refused` (exit 1): show `reason`, each entry of `problems` when present, and `hint`. For a task, the usual causes are unpushed commits or uncommitted changes; a task never needs a merged pull request. For an issue, the usual causes are an open closing pull request, unpushed commits on the issue branch or on another branch the worktree checked out, and no merged pull request at the tip of the issue branch. Stop. If a pull request is not merged, the coach merges it and runs the wrap again. If the work is not pushed, the coach pushes it and runs the wrap again. When the work should be dropped instead, `hint` names `worktree remove <ref> --discard` followed by `release <ref>`. Rule 6 applies: offer that path only after the coach says, in words, that the work should be dropped. The coach's wish to wrap up is not that statement. Then follow "Dropping the work" below.
+- `refused` (exit 1): show `reason`, each entry of `problems` when present, and `hint`. For a task, the usual causes are unpushed commits or uncommitted changes; a task never needs a merged pull request. For an issue, the usual causes are an open closing pull request, unpushed commits on the issue branch or on another branch the worktree checked out, and no merged pull request at the tip of the issue branch. Stop. If a pull request is not merged, offer "Merge and wrap" for it (rule 15). If the work is not pushed, the coach pushes it and runs the wrap again. When the work should be dropped instead, `hint` names `worktree remove <ref> --discard` followed by `release <ref>`. Rule 6 applies: offer that path only after the coach says, in words, that the work should be dropped. The coach's wish to wrap up is not that statement. Then follow "Dropping the work" below.
 - `half-removed` (exit 1): the removal stopped half-way. A program may hold the worktree folder. Show `holders` and `hint`. Ask the coach to close the programs in `holders`, then offer to run `wrap` again. When `holders` is empty, there is no program to close; say that this state often clears on a plain rerun, and offer the rerun.
 - `held` (exit 1): a program may hold the folder of a removal that an earlier run left half-way. Show `holders` and `hint`. Ask the coach to close the programs in `holders`, then offer to run `wrap` again. When `holders` is empty, say that this state often clears on a plain rerun, and offer the rerun.
 - `branch-kept` (exit 1): the worktree and the session are gone, but the issue branch (for a task, the task branch) stayed, so the claim is still held. Show `reason`, which says why `wrap` did not delete the branch, and `hint`. The coach pushes, merges or deletes the branch, then runs `wrap` again. When the merge is proven but no remote-tracking branch holds the tip, `hint` names the pull request and the `git branch -D` command to run by hand in the base clone. The skill does not run it. The coach can also keep the branch and release the claim instead (see "Release" below).
@@ -565,6 +629,54 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 - For a task id, the lease goes straight to `released`, with no GitHub call.
 - Another failure (exit 1): report `reason`. Then run `status` and report the `lease.state` of that worker from it (from `tasks` for a task id). Say that the coach can run `release` again. The coordinator's `expire` command also retries a release. It is not part of this skill, so the coach runs it outside the skill.
 
+## Merge and wrap
+
+Run this when the user says, in this conversation, to merge a worker's final pull request and wrap the worker (rule 15): `wrap <ref | task id> <pr>`. The script `wrap-merged.mjs` merges the pull request and then runs the coordinator's `wrap` for the worker (see `wrap`). It takes one pair of a ref or task id and a pull request number for each worker, and at most one pair for each repository in one run. It exits 64 when two pairs name one repository, because a merge into `main` can deploy and the next final pull request of that repository then conflicts. The user can name pairs for other repositories in the same call.
+
+1. Check the retro. The worker's last message (`detail` of its `status` row) says that the retro is done: its side pull request merged, or the user approved no proposal. When it does not, say so and ask the user whether to go on. The finish turn comes after the retro (see "The finish turn").
+2. Run the dry run, with no `--apply`. It writes nothing:
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/wrap-merged.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--wait <min>] <ref | task id> <pr> [<ref | task id> <pr> …]
+```
+
+   For each pair the script prints `== <ref> (PR <repo>#<pr>)` and reads `status --json` for the worktree's `path`. It checks that the pull request is open (or already merged) into the default branch, that its head is the worktree's branch (or `integration/<that branch>`), that the worktree has that branch checked out at the pull request's head commit, and that the worktree has no changes. It lists the worktree's local side branches (see "Local side branches that block `wrap`"). It reads the checks and goes on only when every check passed or was skipped. A dry run ends each pair with `dry run: would squash-merge, then run wrap`, and the output ends with `DONE`.
+3. Show the output. A line `STOP: <ref>: <reason>` means that the script stopped that pair at its first failed step and went on to the next pair. Nothing was merged for it, except when the reason says that the merge happened and `wrap` was not run (the pull request could not be read back): then read the pull request by hand with `gh pr view`. A failed check, no check, or a pending check is a STOP too, and `--wait <min>` makes the script read the checks again every 30 seconds while they are pending. The worktree mismatch is the usual STOP: the worktree is not at the pull request's head, or it has changes. Fix that by hand, with `git -C <worktree path>` (a `status`, a `fetch` and a fast-forward `merge --ff-only`, or a commit or a push by the user), only when the user says to, then run the dry run again. The script writes to no worktree.
+4. When every pair is clean, ask the user to confirm that these pull requests merge now. On a yes for each pull request, run the same command with `--apply`. The script squash-merges at the head commit it checked, reads the pull request back, and runs `wrap <ref> --json`. It runs `wrap` once more when the result is `half-removed` with no holder, `held` with no holder (after 60 seconds), or a claim read that failed with "unexpected end of JSON input". It deletes no branch and writes no backup branch.
+5. Read the result of each pair: `wrap rc=<n> status=<status>`, the `reason`, `hint` and `steps`, `holders` and `removalAttempts`. Report them as for `wrap`: a status other than `wrapped` has its own handling there. A `holders` list names the programs that hold the worktree folder: ask the user to close them, then run `wrap` again by hand (see `wrap`). `removalAttempts` is the number of removal attempts, 1 to 3, and is `-` when the result has none. The script exits 0 when every pair wrapped, and 1 on any STOP or any status other than `wrapped`. After `wrapped`, run "After `wrapped`" and check whether to stop the watch (see "Stop the watch").
+
+### Merge a side pull request
+
+Run this only when the user asks for one named side pull request (rule 15) as `merge <owner/name> <pr>`. Otherwise the user merges it on GitHub, and that merge is the approval. The script `merge-when-green.mjs` squash-merges any pull request that the user names, at its head commit, and only when every check passed or was skipped. It deletes no branch.
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/merge-when-green.mjs" <owner/name> <pr> [--wait <min>] [--apply]
+```
+
+1. Run it with no `--apply`. It prints one `  <bucket>\t<name>` line for each check, then a line that starts with `#<pr>:`. It refuses on a failed check, on no check, and on a check still pending (`--wait <min>` reads the checks again every 30 seconds, but only with `--apply`; a dry run reads them once). Without `--apply` it merges nothing.
+2. When the verdict allows the merge, ask the user to confirm, then run it with `--apply`. Exit 0 is merged, already merged, or a dry run that would merge. Exit 1 is a refusal or a failure: show the output. Exit 64 is a usage error.
+3. After a merge of a worker's side pull request, send the merge notice only when the user says that it merged (see "The merge notice" and rule 19).
+
+### Resume after a pause
+
+Each script reads live state on every run (rule 7), so a run after a pause, a crash or a new conversation is safe. Run the dry run of "Merge and wrap" again. A pair whose pull request already merged prints `already MERGED; dry run: would run wrap`, and a `--apply` run then only wraps. A pair that the earlier run wrapped has no worker row, so the script prints `STOP: <ref>: no status row with a worktree path`: the worker is gone. In a new conversation, the user's earlier word does not carry over (rule 15): ask again before `--apply`.
+
+### Local side branches that block `wrap`
+
+`wrap` refuses a worktree whose local side branch has commits on no remote branch (see `wrap`). GitHub deletes a side branch on the remote when its pull request merges, but the local copy in the worktree stays. The dry run lists, for each local branch that the worktree checked out besides its current branch, `side branch <name>@<tip>:` and one of:
+
+- `merged PR #<n> EQUAL`: a merged pull request has this branch's tip as its head. The work is merged.
+- `merged PR #<n> head <sha> DIFFERENT`: a merged pull request of that branch has another head. The branch has commits that the pull request did not hold.
+- `no merged PR`: no merged pull request was found for the branch.
+
+Show the lines. For each `EQUAL` branch, show the user the command to delete the local branch by hand:
+
+```
+git -C <worktree path> branch -D <branch>
+```
+
+Do not show that command for a `DIFFERENT` branch or a `no merged PR` branch: say what the line shows and let the user decide. The skill shows the comparison and the command and runs neither. It deletes no branch (rule 17). The workspace's own `clean-branches.mjs` is not shipped with this plugin: rule 17 stays, and the deletion of a branch is for the issue that owns it.
+
 ## Exit codes
 
 Every command uses the same codes. The table says what the skill does for each one. A code that the table does not list for a command is not expected for it; treat it as a failure and show stderr.
@@ -592,13 +704,13 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 |---|---|
 | `check-config` | `coach.contract`, `coach.workspaceRepo` |
 | `sync` | `errors`, `stopped.reason`, `stopped.resetAt` |
-| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.shortId`, `lease.state`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].session.agentsState`, `tasks[].session.shortId` |
+| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.shortId`, `lease.state`, `path`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].path`, `tasks[].session.agentsState`, `tasks[].session.shortId` |
 | `watch` | `event`, `key`, `reason`, `detail`, `since`, `cursor`, `polls`, `agentsErrors` |
 | `ready` | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready` |
 | `class` | `status`, `class`, `previous`, `reason` |
 | `why` | `ready`, `reasons` |
 | `dispatch` | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` |
-| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord` |
+| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord`, `removalAttempts` |
 | `worktree remove` | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` |
 | `release` | `status`, `reason` |
 

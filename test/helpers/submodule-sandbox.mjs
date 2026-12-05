@@ -1,6 +1,11 @@
 // A worktree sandbox whose repository has one submodule, for the no-session removal of `wrap` (#143).
 import path from 'node:path';
-import { commitFile, fwd, g, makeOrigin } from './git-sandbox.mjs';
+import {
+  commitFile,
+  fwd,
+  g,
+  makeOrigin,
+} from './git-sandbox.mjs';
 
 // Local submodule URLs need the file protocol, which git refuses by default since 2.38.1.
 export const FILE_OK = ['-c', 'protocol.file.allow=always'];

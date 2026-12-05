@@ -1,7 +1,7 @@
 ---
 type: reference
 title: 'Commands: classes and iterations'
-description: 'The class command, which puts an issue in the Now, Next or Later class through the project Iteration field, and the iteration commands, which plan iterations and start the next one.'
+description: 'The class command, which puts an issue in the Now, Next or Later class through the project Iteration field, the road-block command, which sets an issue's road block, and the iteration commands, which plan iterations and start the next one.'
 tags: [command-reference]
 status: stable
 ---
@@ -42,6 +42,24 @@ Sets the class of an open issue. `<class>` is `now`, `next` or `later`, in lower
 - With `--json`, it prints `{key, status, class, previous, project, iteration, addedToProject, cached}`, and `reason` when `status` is `refused` or `failed`. `status` is `changed`, `noop`, `refused` or `failed`. `previous` is the class before the change. `iteration` is `{id, title}` of the iteration the item was put in, or `null` for `later`. `addedToProject` says whether the issue was added to the project. `cached` is `false` when the cache was not written.
 - Side effects: GitHub reads, and at most two project writes (add the item, set or clear its value). It writes `state/cache.db`. It does not open `state/claims.db`.
 - Exit codes: 0 for `changed` or `noop`. 1 for `refused` or `failed` (a GitHub error, or a readback that disagrees; the cache is then unchanged), and for a `now-pointers.json` that cannot be read (nothing is written then). 2 for an invalid configuration, or a repo with no `project`. 64 for an unknown class, a ref it cannot read, a task id (stderr says it is a task, not an issue reference), or the wrong number of arguments.
+
+## gvt-fleet road-block
+
+```
+gvt-fleet road-block <ref> <option> [--apply]
+```
+
+Sets the road block of an issue: its value of the single-select field `Road block` in the project that `config/repos.json` maps the issue's repository to. It is not a class, and it does not change readiness.
+
+`<option>` is the full name of an option, the first word of its name (for example `G13`), or `Standalone`. An exact name wins. Otherwise the first word must match one option only. An unknown or ambiguous option is refused, and the result lists the options.
+
+- Without `--apply`, it is a dry run. It reads the options and the issue's current value, prints them, and says whether it would add the issue to the project and write the value. It writes nothing.
+- With `--apply`, it adds the issue to the project when the issue is not in it, writes the value only when it differs, and reads the value back by the item's id.
+- It finds the issue's item as `class` does: from the issue side first, then from the project side, so an item in a project of another organization is found ([ADR 0018](../decisions/0018-find-a-class-item-from-the-project-side-when-the-issue-side-misses-it.md)).
+- An issue that already has the value prints `noop` and makes no write. A closed issue is refused, and is never added to the project. So is a project with no `Road block` field.
+- With `--json`, it prints `{key, status, option, previous, addedToProject, project}`, and `reason` when `status` is `refused` or `failed`. `status` is `changed`, `noop`, `dry-run`, `refused` or `failed`. `option` is the full name of the option written, `previous` is the value before the change, and `addedToProject` says whether the issue was added to the project. A dry run also has `options`, `wouldAdd` and `wouldWrite`. A refusal for an unknown or ambiguous option also has `options`.
+- Side effects: GitHub reads, and with `--apply` at most two project writes (add the item, set its value). It logs a `road-block` event. Unlike `class`, it writes no cache.
+- Exit codes: 0 for `changed`, `noop` or a dry run. 1 for `refused`, and for `failed` (a write or readback error, or a readback that does not match the value). 2 for an invalid configuration, or a repo with no `project` in the config. 64 for a usage error, a task id, or a repo that is not in the config.
 
 ## gvt-fleet iteration list
 

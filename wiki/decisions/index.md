@@ -41,3 +41,5 @@ The decision records of this plugin and of the gvt-fleet CLI that it ships, in M
 - [0027](0027-the-coordinator-owns-the-dispatch-prompt.md) - The coordinator owns the dispatch prompt
 - [0028](0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - Keep the usage-limit snapshot in the plugin data folder
 - [0029](0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - Find the other fleets through a registry in the plugin data folder
+- [0030](0030-the-coach-skill-merges-final-pull-requests-and-sends-finish-turns.md) - The coach skill merges final pull requests and sends finish turns on the user's word
+- [0031](0031-ship-the-workspaces-wrap-and-grooming-helpers-as-plugin-skill-scripts.md) - Ship the workspace's wrap and grooming helpers as plugin skill scripts

@@ -94,8 +94,8 @@ const issuesPage = (nodes, { more = false, cursor = null, remaining = 4890 } = {
 // A process runner that answers `gh api graphql` calls from a script keyed by operation name. An entry
 // returns a JSON body (exit 0) or {code, stdout, stderr} as the gh process would.
 function ghRun(entries) {
-  return async (argv) => {
-    const query = argv.find((a) => a.startsWith('query=')) ?? '';
+  return async (argv, { input } = {}) => {
+    const query = JSON.parse(input ?? '{}').query ?? '';
     const op = /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
     const entry = entries[op];
     if (entry === undefined) throw new Error(`ghRun: no script for ${op}`);

@@ -11,6 +11,7 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [gvt-fleet command reference](coordinator.md) - Entry page of the gvt-fleet command reference: usage, global flags, exit codes, where state lives, the workflows, recovery and safety, with links to one page per command group.
 * [Command reference pages](coordinator/index.md) - One page per command group, and the coach skill contract.
 * [Local config](configuration.md) - Reference for the two committed config files, config/repos.json and config/branches.json.
+* [Skill scripts](skill-scripts.md) - Reference of the scripts that the coach skill and the groom skill ship: how a script finds its workspace and work folder, and for each script its usage, what it reads and writes, its dry run, its readback and evidence line, and its exit codes. Also points to the road-block command.
 
 ## Design
 
@@ -32,6 +33,8 @@ This wiki is the documentation of the `gvt-fleet` plugin and of the gvt-fleet CL
 * [0027. The coordinator owns the dispatch prompt](decisions/0027-the-coordinator-owns-the-dispatch-prompt.md) - The integration-branch prompt moves from the coach skill into gvt-fleet dispatch as its default, the linked-group sentences become dispatch flags, and free text reaches the CLI and gh through files.
 * [0028. Keep the usage-limit snapshot in the plugin data folder](decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md) - In plugin mode the status line names no workspace and records the Claude usage limits in the plugin data folder, which every fleet on the machine reads.
 * [0029. Find the other fleets through a registry in the plugin data folder](decisions/0029-find-the-other-fleets-through-a-registry-in-the-plugin-data-folder.md) - check-config records its workspace in workspaces.json of the plugin data folder and warns about each repository that another registered workspace also lists.
+* [0030. The coach skill merges final pull requests and sends finish turns on the user's word](decisions/0030-the-coach-skill-merges-final-pull-requests-and-sends-finish-turns.md) - The coach skill merges a pull request only on the user's word, at most one final pull request per repository per run, and sends the finish turn to one worker per repository at a time.
+* [0031. Ship the workspace's wrap and grooming helpers as plugin skill scripts](decisions/0031-ship-the-workspaces-wrap-and-grooming-helpers-as-plugin-skill-scripts.md) - The plugin ships the fleet workspace's wrap helpers as modes of the coach skill and its grooming skill as /gvt-fleet:groom, with scripts beside the CLI, one GitHub client that sends queries on stdin and retries, and a road-block command.
 
 ## Schema
 

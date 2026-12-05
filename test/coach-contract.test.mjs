@@ -34,7 +34,14 @@ import { createFakeGh } from './fakes/fake-gh.mjs';
 import { fakeProject } from './fakes/fake-project.mjs';
 import { github, LABEL } from './helpers/fake-github.mjs';
 import { dispatchSandbox, NOW, seedTaskLease } from './helpers/dispatch-sandbox.mjs';
-import { addNestedWorktree, commitFile, fwd, g, halfRemoveWorktree, makeTempDir } from './helpers/git-sandbox.mjs';
+import {
+  addNestedWorktree,
+  commitFile,
+  fwd,
+  g,
+  halfRemoveWorktree,
+  makeTempDir,
+} from './helpers/git-sandbox.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
 process.removeAllListeners('warning');
@@ -106,8 +113,8 @@ const issuesPage = (nodes, { more = false, cursor = null, remaining = 4890 } = {
 });
 /** A process runner that answers `gh api graphql` calls by operation name. An entry returns a JSON body or {code, stdout, stderr}. */
 function ghRun(entries) {
-  return async (argv) => {
-    const query = argv.find((a) => a.startsWith('query=')) ?? '';
+  return async (argv, { input } = {}) => {
+    const query = JSON.parse(input ?? '{}').query ?? '';
     const op = /\b(?:query|mutation)\s+(\w+)/.exec(query)?.[1];
     const entry = entries[op];
     if (entry === undefined) throw new Error(`ghRun: no script for ${op}`);

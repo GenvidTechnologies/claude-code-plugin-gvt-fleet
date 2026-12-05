@@ -57,6 +57,19 @@ test('R203: the scan reports each leak as file:line and exits 1, and passes a cl
   assert.equal(c.code, 0, c.out + c.err);
 });
 
+test('R203: the default scan covers plugin/skills', async (t) => {
+  // Built at run time, so that this file itself passes the scan.
+  const org = ['genvid', 'holdings'].join('-');
+  const dir = await repoWith(t, {
+    'test/ok.test.mjs': 'export const a = 1;\n',
+    'plugin/skills/coach/SKILL.md': `The ${org} organization\n`,
+  });
+  const r = scan(['--root', dir]);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /^plugin\/skills\/coach\/SKILL\.md:1: private org$/m);
+  assert.match(r.out, /2 files scanned, 1 matches/);
+});
+
 test('R203: the scan exits 2 when it lists no file, so an empty scan is not a pass', async (t) => {
   const dir = await repoWith(t, { 'docs/a.md': 'x\n' });
   const r = scan(['--root', dir]);

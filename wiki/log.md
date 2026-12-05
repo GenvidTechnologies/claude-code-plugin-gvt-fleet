@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-05
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #271, #272 and #283). Road block: a split issue linked under a parent in the project joins the project with no road block, and still needs its own "Set road block" write and readback. Required fields: the private-name scan with no argument also reads `plugin/skills`, since #279. An acceptance row that refuses a bad flag value of a skill script also covers a flag with no value. An issue cites a change in another plugin by the pull request that brought it to that plugin's `main`, or by the file on `main`. An issue that changes a script or step of one skill names every skill that runs it. No `raw/` capture drove this run: the source is the triage of #271, #272 and #283.
+
 ## 2026-12-04
 
 * **Update**: `wiki/skill-scripts.md` (code review of #253, #48). `set-next.mjs` resumes when the Next iteration has exactly the approved title, and refuses only a Next of another title. `options.mjs` keeps a block that a draft or another non-open item holds, and writes a reorder alone once. `move.mjs` reads each removed item back by item id and counts drafts as holders. `next-readback.mjs --expect-next` reads an item that the list lacks by item id. `merge-when-green.mjs` reads the pull request state after any merge error, and waits only with `--apply`. No `raw/` capture drove this run: the source is the staged change to the scripts.

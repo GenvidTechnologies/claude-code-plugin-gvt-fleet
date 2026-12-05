@@ -7,6 +7,8 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-04
+
 ### Changed
 
 - **The coach skill merges a pull request on the user's word.** Rule 15 no longer forbids every merge. The skill merges a worker's final pull request into `main` with a squash, only when every check passed or was skipped, and at most one final pull request per repository in one run. It merges a side pull request only when the user asks for that one. Before, the skill never merged a pull request and the user did it on GitHub (#253).

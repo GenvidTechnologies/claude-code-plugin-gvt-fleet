@@ -8,7 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { finishWorktree, removeWorktree } from '../plugin/cli/lib/worktrees.mjs';
 import { fwd, g } from './helpers/git-sandbox.mjs';
-import { BRANCH, KEY, REPOS, addWorktree } from './helpers/worktree-sandbox.mjs';
+import {
+  BRANCH,
+  KEY,
+  REPOS,
+  addWorktree,
+} from './helpers/worktree-sandbox.mjs';
 import { addSubmoduleToOrigin, commitInSubmodule, initSubmodule } from './helpers/submodule-sandbox.mjs';
 import {
   branchExists,

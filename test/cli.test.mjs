@@ -8,7 +8,12 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { openCacheDb } from '../plugin/cli/lib/cache-db.mjs';
-import { branchesCommand, readyCommand, syncCommand, whyCommand } from '../plugin/cli/lib/commands.mjs';
+import {
+  branchesCommand,
+  readyCommand,
+  syncCommand,
+  whyCommand,
+} from '../plugin/cli/lib/commands.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
 process.removeAllListeners('warning');

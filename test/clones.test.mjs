@@ -6,7 +6,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { ensureClone } from '../plugin/cli/lib/clones.mjs';
 import {
-  git, g, fwd, makeTempDir, makeOrigin, pushCommit, addNestedWorktree,
+  git,
+  g,
+  fwd,
+  makeTempDir,
+  makeOrigin,
+  pushCommit,
+  addNestedWorktree,
 } from './helpers/git-sandbox.mjs';
 
 async function setup(t) {

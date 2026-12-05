@@ -7,7 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { openCacheDb, CACHE_SCHEMA, CACHE_SCHEMA_VERSION } from '../plugin/cli/lib/cache-db.mjs';
-import { openClaimsDb, ClaimsVersionError, CLAIMS_SCHEMA, CLAIMS_SCHEMA_VERSION } from '../plugin/cli/lib/claims-db.mjs';
+import {
+  openClaimsDb,
+  ClaimsVersionError,
+  CLAIMS_SCHEMA,
+  CLAIMS_SCHEMA_VERSION,
+} from '../plugin/cli/lib/claims-db.mjs';
 import { buildGraph } from '../plugin/cli/lib/graph.mjs';
 import { computeReady } from '../plugin/cli/lib/ready.mjs';
 

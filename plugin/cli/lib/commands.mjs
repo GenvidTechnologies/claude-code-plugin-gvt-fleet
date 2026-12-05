@@ -12,7 +12,12 @@ import {
 import { checkTaskSlug, parseLeaseKey } from './worker-key.mjs';
 import { openCacheDb } from './cache-db.mjs';
 import { ClaimsVersionError, openClaimsDb } from './claims-db.mjs';
-import { BranchSetError, listRecorded, listUnknown, setBranch } from './branches.mjs';
+import {
+  BranchSetError,
+  listRecorded,
+  listUnknown,
+  setBranch,
+} from './branches.mjs';
 import {
   ClaimError,
   claimIssue,

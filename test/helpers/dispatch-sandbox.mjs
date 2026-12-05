@@ -5,7 +5,13 @@ import path from 'node:path';
 import { taskKey } from '../../plugin/cli/lib/worker-key.mjs';
 import { createFakeClaude } from '../fakes/fake-claude.mjs';
 import { github } from './fake-github.mjs';
-import { cloneOrigin, fwd, g, makeOrigin, makeTempDir } from './git-sandbox.mjs';
+import {
+  cloneOrigin,
+  fwd,
+  g,
+  makeOrigin,
+  makeTempDir,
+} from './git-sandbox.mjs';
 
 export const SELF_REMOTE = 'git@github.com:example-org/fleet-home.git';
 export const NOW = new Date('2026-11-03T12:00:00.000Z');

@@ -6,7 +6,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseWorktreeCwd } from '../plugin/cli/lib/worktree-path.mjs';
-import { buildRecord, serializeRecord, appendRecord, workerFile } from '../plugin/cli/lib/hook-state.mjs';
+import {
+  buildRecord,
+  serializeRecord,
+  appendRecord,
+  workerFile,
+} from '../plugin/cli/lib/hook-state.mjs';
 import { classifyRecord, classifySession, readWorkerRecords } from '../plugin/cli/lib/worker-state.mjs';
 
 const WS = 'C:/work/fleet';

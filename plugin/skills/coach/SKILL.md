@@ -653,7 +653,7 @@ Run this only when the user asks for one named side pull request (rule 15) as `m
 node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/merge-when-green.mjs" <owner/name> <pr> [--wait <min>] [--apply]
 ```
 
-1. Run it with no `--apply`. It prints one `  <bucket>\t<name>` line for each check, then a line that starts with `#<pr>:`. It refuses on a failed check, on no check, and on a check still pending (`--wait <min>` reads the checks again every 30 seconds). Without `--apply` it merges nothing.
+1. Run it with no `--apply`. It prints one `  <bucket>\t<name>` line for each check, then a line that starts with `#<pr>:`. It refuses on a failed check, on no check, and on a check still pending (`--wait <min>` reads the checks again every 30 seconds, but only with `--apply`; a dry run reads them once). Without `--apply` it merges nothing.
 2. When the verdict allows the merge, ask the user to confirm, then run it with `--apply`. Exit 0 is merged, already merged, or a dry run that would merge. Exit 1 is a refusal or a failure: show the output. Exit 64 is a usage error.
 3. After a merge of a worker's side pull request, send the merge notice only when the user says that it merged (see "The merge notice" and rule 19).
 

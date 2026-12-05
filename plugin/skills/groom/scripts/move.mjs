@@ -14,9 +14,11 @@
 // <dir>/move-plan-<from>-<to>.json. It makes no GitHub write.
 // Order with --apply: add the options to --to (every existing id kept, values checked unchanged), add each
 // issue to --to and set its value (10 per GraphQL call), read each value back by item id, and only then remove
-// the items from --from. Open issues of other repositories that hold a mapped option in --from get Standalone
-// there. A mapped option that no item of --from holds any more is removed from --from. Closed items stay in
-// --from, so its iteration history keeps them.
+// the items from --from. Each removal is read back by item id, and the run exits 1 (before the Standalone step and
+// the option removal) when a removed item can still be read. Open issues of other repositories that hold a mapped
+// option in --from get Standalone there. A mapped option that no item of --from holds any more is removed from
+// --from; an option that a draft item holds is kept (the holders are read from the whole item list, drafts
+// included). Closed items stay in --from, so its iteration history keeps them.
 // --config is required: pass the main checkout's config/repos.json, because a worktree's committed copy can map a
 // repository to another project. It must already map --repo to --to: the script refuses otherwise (exit 2).
 // A line printed after both projects are read (and, with --apply, the last line) lists the open items of --to whose repository maps to another project: GitHub's "auto-add
@@ -29,7 +31,9 @@ import { createGh } from '../../../cli/lib/gh.mjs';
 import { run } from '../../../cli/lib/proc.mjs';
 import {
   addItem,
+  isItemGone,
   optionsUpdateRefusal,
+  readHeldOptionIds,
   readItems,
   readSingleSelect,
   removeItem,
@@ -206,9 +210,17 @@ export async function main(argv, deps = {}) {
     }
 
     // 4. Remove the moved items from --from; other repositories' issues in mapped blocks get Standalone.
+    const stillThere = [];
     for (const p of plan) {
-      await removeItem(gh, F.projectId, F.items.get(p.lc).itemId);
+      const itemId = F.items.get(p.lc).itemId;
+      await removeItem(gh, F.projectId, itemId);
       await sleep(300);
+      // Read it back by item id: the project's item list can lag right after a write.
+      if (!(await isItemGone(gh, itemId, FIELD))) stillThere.push(p.key);
+    }
+    if (stillThere.length) {
+      say(`${from}: ${stillThere.length} removed items can still be read by id: ${stillThere.join(', ')}`);
+      return 1;
     }
     const standalone = optId(F, 'Standalone');
     const reset = others.map((k) => ({ itemId: F.items.get(k.toLowerCase()).itemId, optionId: standalone, from: F.items.get(k.toLowerCase()).optionId }));
@@ -221,10 +233,12 @@ export async function main(argv, deps = {}) {
     if (resetWrong) say(`${from}: ${resetWrong} of ${reset.length} Standalone values read back wrong`);
 
     // 5. Remove the mapped options that no item of --from holds any more. The item list can lag behind the
-    // removals, and it does not list a draft item, so an option is dropped only when the list shows exactly the
-    // items that are left.
+    // removals, so an option is dropped only when the list shows exactly the items that are left. The list
+    // skips a draft item, so the options that a draft holds are read from the whole item list and kept.
     const F2 = await load(fromT, from);
+    const heldIds = await readHeldOptionIds(gh, fromT, FIELD);
     const held = new Set([...F2.items.values()].map((it) => it.value));
+    for (const x of F2.field.options) if (heldIds.has(x.id)) held.add(x.name);
     const drop = [...mapped].filter((n) => F2.field.options.some((x) => x.name === n) && !held.has(n));
     const listed = F2.items.size === F.items.size - plan.length;
     if (drop.length && !listed) say(`${from}: the item list shows ${F2.items.size} items, expected ${F.items.size - plan.length}; no option removed, run the dry run again later`);

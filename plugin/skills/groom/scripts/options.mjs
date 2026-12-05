@@ -6,14 +6,16 @@
 //   node options.mjs [--workspace <folder>] [--dir <work dir>] --project <owner/N> --retire <id,id,...> --note <text> [--apply]
 //     Removes each listed block that no item holds, open or closed. A block that a closed item still holds
 //     stays on the field, gray, with the description "<note> Kept for its closed issues.", so the closed item
-//     keeps its value. Refuses while an open item holds one.
+//     keeps its value. A block that a draft item (or any other item that is not open) holds is kept the same
+//     way: the holders are read from the whole item list, drafts included. Refuses while an open item holds one.
 // A block id is the first word of an option name ("G4" of "G4 Offline mode"), or "standalone".
 // --defs is a file name in the work dir (an absolute path is read as it is); blockdefs.json is the file of save.mjs.
 // The work dir is --dir, else <workspace>/state/groom-<YYYY-MM-DD>; a --dir outside <workspace>/state/ is refused.
 // Without --apply it is a dry run: it reads GitHub, prints the plan and writes nothing. A description over 450
 // characters is refused before any write, with or without --apply. With --apply it writes the options once,
 // reads the field back and exits 1 when an id was lost or an option is missing. It writes nothing when there is
-// nothing to change.
+// nothing to change. The options are written sorted by block number, so an option list that is only out of order
+// is a change (it is written once, every id kept).
 // Exit codes: 0 done (or a dry run), 1 refused (an open item holds a retired block, a description is too long),
 // a missing field, an unreadable file, a GitHub failure or a bad readback, 64 usage.
 import path from 'node:path';
@@ -21,6 +23,7 @@ import { createGh } from '../../../cli/lib/gh.mjs';
 import { run } from '../../../cli/lib/proc.mjs';
 import {
   optionsUpdateRefusal,
+  readHeldOptionIds,
   readItems,
   readSingleSelect,
   updateOptions,
@@ -70,7 +73,10 @@ export async function main(argv, deps = {}) {
       const held = (state) => new Set([...items.values()].filter((it) => it.state === state && it.value && ids.has(idOf(it.value).toLowerCase())).map((it) => it.value));
       const openHeld = held('OPEN');
       if (openHeld.size) throw failure(`REFUSED: open items still hold ${[...openHeld].join('; ')}. Move them first.`);
-      const closedHeld = held('CLOSED');
+      // `readItems` skips a draft item, which has no repository, and lists a merged pull request under neither state.
+      // So an option that any item holds, read from the whole item list, is kept like one a closed issue holds.
+      const heldIds = await readHeldOptionIds(gh, target, FIELD);
+      const closedHeld = new Set(before.filter((x) => ids.has(idOf(x.name).toLowerCase()) && heldIds.has(x.id)).map((x) => x.name));
       want = [];
       for (const x of before) {
         if (!ids.has(idOf(x.name).toLowerCase())) {
@@ -98,6 +104,8 @@ export async function main(argv, deps = {}) {
     out.write(`order: ${want.map((x) => idOf(x.name)).join(' ')}\n`);
     const refusal = optionsUpdateRefusal(before, want, { retire });
     if (refusal) throw failure(`REFUSED: ${refusal}`);
+    // A reorder alone counts as a change: the script sorts the options by block number on purpose (the `order:` line),
+    // so a field that is out of order is written once, with every id kept, and a second run says nothing to change.
     const changed = want.length !== before.length
       || want.some((x, i) => x.id !== before[i].id || x.color !== before[i].color || x.description !== before[i].description);
     if (!changed) {

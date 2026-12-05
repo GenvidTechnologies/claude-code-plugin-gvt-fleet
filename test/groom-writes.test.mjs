@@ -341,12 +341,13 @@ test('R239: options --retire refuses while an open item holds the block, and kee
 });
 
 /** The two projects of a move: acme/app and other/lib in example-org/1 (G blocks), the target example-org/2 (B blocks). */
-function moveSetup({ tamper = null } = {}) {
+function moveSetup({ tamper = null, fromTamper = null, drafts = [] } = {}) {
   const from = fakeProject({
     today: DAY,
     field: 'single',
     owner: 'org',
     tag: 'F',
+    tamper: fromTamper,
     options: [
       { id: 'f1', name: 'G1 One', description: 'one' },
       { id: 'f2', name: 'G2 Two', color: 'GREEN', description: 'Reach two. Done when: Two is reached.' },
@@ -357,6 +358,7 @@ function moveSetup({ tamper = null } = {}) {
       { key: keyed(2), optionId: 'f2' },
       { key: 'other/lib#9', optionId: 'f1' },
       { key: keyed(3), optionId: 'f1' },
+      ...drafts.map((optionId) => ({ draft: true, optionId })),
     ],
     issues: { [keyed(3)]: { state: 'CLOSED' } },
   });
@@ -509,4 +511,92 @@ test('R239: set-next refuses a project that already has a Next iteration and a p
   assert.equal(b.rc, 1);
   assert.match(b.err, /^STOPPED: iteration plan: rc=1 status=refused the plan was refused/);
   assert.equal(noPlan.writes().length, 1, 'only the plan ran');
+});
+
+test('R243: options --retire keeps an option that a draft item holds, and the draft keeps its value', async () => {
+  const { ws } = workspace();
+  const fake = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    options: GOALS,
+    items: [{ key: keyed(1), optionId: 'o1' }, { draft: true, optionId: 'o4' }],
+  });
+  const r = await run(options, ['--project', 'example-org/1', '--retire', 'G4', '--note', 'Split.', '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.ok(r.out.includes('keep for closed issues: G4; remove: none\n'), r.out);
+  assert.deepEqual(fake.state.single.options.map((o) => [o.id, o.description]).filter(([id]) => id === 'o4'), [['o4', 'Split. Kept for its closed issues.']]);
+  assert.equal(fake.state.items.find((it) => it.draft).optionId, 'o4');
+});
+
+test('R243: options writes an option list that is only out of order, once, with every id kept', async () => {
+  const { ws } = workspace();
+  const fake = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    options: [GOALS[1], GOALS[0]],
+    items: [{ key: keyed(1), optionId: 'o1' }, { key: keyed(2), optionId: 'o2' }],
+  });
+  const args = ['--project', 'example-org/1', '--retire', 'G9', '--note', 'None.'];
+  const dry = await run(options, args, { workspace: ws, gh: fake.gh });
+  assert.ok(dry.out.endsWith('dry run\n'), dry.out);
+  const r = await run(options, [...args, '--apply'], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.deepEqual(fake.state.single.options.map((o) => o.id), ['o1', 'o2']);
+  assert.deepEqual(fake.state.items.map((it) => it.optionId), ['o1', 'o2']);
+  const again = await run(options, [...args, '--apply'], { workspace: ws, gh: fake.gh });
+  assert.ok(again.out.endsWith('nothing to change\n'), again.out);
+  assert.equal(fake.state.optionUpdates.length, 1);
+});
+
+test('R243: move does not drop a mapped option that a draft item of the old project holds', async () => {
+  const { ws, dir } = workspace();
+  // The draft holds G2, which no issue holds once the issues have moved.
+  const { from, gh, defs } = moveSetup({ drafts: ['f2'] });
+  const argv = moveFiles(dir, ws, defs);
+  const r = await run(move, [...argv, '--apply'], { workspace: ws, gh });
+  assert.equal(r.rc, 0, r.err);
+  assert.deepEqual(from.state.single.options.map((o) => o.id), ['f1', 'f2', 'fs']);
+  assert.equal(from.state.items.find((it) => it.draft).optionId, 'f2');
+  assert.ok(r.out.includes('example-org/1: options kept, still held by an item: G1 One; G2 Two\n'), r.out);
+});
+
+test('R243: move exits 1 and goes no further when a removed item can still be read by id', async () => {
+  const { ws, dir } = workspace();
+  // The old project reports each deletion and keeps the item.
+  const { from, gh, defs } = moveSetup({ fromTamper: (op, state, gone) => { if (op === 'DeleteProjectItem') state.items.push(gone); } });
+  const argv = moveFiles(dir, ws, defs);
+  const r = await run(move, [...argv, '--apply'], { workspace: ws, gh });
+  assert.equal(r.rc, 1);
+  assert.ok(r.out.includes('example-org/1: 2 removed items can still be read by id: acme/app#1, acme/app#2\n'), r.out);
+  assert.equal(from.state.items.find((it) => it.key === 'other/lib#9').optionId, 'f1', 'no Standalone write');
+  assert.deepEqual(from.state.single.options.map((o) => o.id), ['f1', 'f2', 'fs']);
+});
+
+test('R243: set-next resumes after a failed class call: it skips the plan, finishes the refs and prints OK', async () => {
+  const { ws } = nextInputs([keyed(1), keyed(2), keyed(3)]);
+  const cli = fakeSetNextCli({ resume: true, held: [keyed(1)] });
+  const dry = await run(setNext, [...NEXT_ARGS], { workspace: ws, runCli: cli.runCli });
+  assert.equal(dry.rc, 0, dry.err);
+  assert.ok(dry.out.includes('resume: the project already has the Next iteration it_new with this title; the plan is skipped\n'), dry.out);
+  assert.ok(!dry.out.includes('would run: iteration plan'));
+  assert.deepEqual(cli.writes(), []);
+
+  const r = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: ws, runCli: cli.runCli });
+  assert.equal(r.rc, 0, r.err);
+  assert.deepEqual(cli.writes().map((c) => c.args.slice(1)), [
+    ['class', keyed(1), 'next'],
+    ['class', keyed(2), 'next'],
+    ['class', keyed(3), 'next'],
+  ]);
+  assert.ok(r.out.includes(`${keyed(1)}: rc=0 status=noop previous=next iteration=it_new\n`), r.out);
+  assert.ok(r.out.endsWith('OK\n'));
+});
+
+test('R243: set-next prints fresh when the project has no Next iteration', async () => {
+  const { ws } = nextInputs();
+  const cli = fakeSetNextCli();
+  const r = await run(setNext, [...NEXT_ARGS, '--apply'], { workspace: ws, runCli: cli.runCli });
+  assert.ok(r.out.includes('fresh: the project has no Next iteration; the plan runs\n'), r.out);
 });

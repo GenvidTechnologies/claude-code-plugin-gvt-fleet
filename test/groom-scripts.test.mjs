@@ -488,6 +488,32 @@ test('R240: next-readback reads the items of Now and Next from the project side,
   assert.ok(diff.out.endsWith('expect-next: missing 1 (acme/app#9); extra 2 (acme/app#3, acme/lib#5)\n'), diff.out);
 });
 
+test('R243: next-readback --expect-next reads an item that the item list lacks by item id, and counts it missing only when that read disagrees', async () => {
+  const ws = workspace();
+  const dir = path.join(ws, 'state', `groom-${DAY}`);
+  const rb = readbackGh([{ n: 2, it: 'it_next' }]);
+  // The project knows acme/app#7 in Next and acme/app#8 in Now, and the item list shows neither.
+  const fake = fakeProject({
+    today: DAY,
+    iterations: [{ id: 'it_next', title: 'Goal next', startDate: '2027-01-01', duration: 30 }],
+    items: [{ key: 'acme/app#7', iterationId: 'it_next' }, { key: 'acme/app#8', iterationId: 'it_now' }],
+  });
+  const gh = { calls: rb.calls, graphql: (query, vars, opts) => (query.includes('query ReadIterationItems') ? rb.graphql(query, vars) : fake.gh.graphql(query, vars, opts)) };
+  const runCli = async () => ({ rc: 0, stdout: JSON.stringify(LAYOUT), stderr: '', json: LAYOUT });
+  fs.mkdirSync(dir, { recursive: true });
+
+  fs.writeFileSync(path.join(dir, 'want.txt'), 'acme/app#2\nacme/app#7\n');
+  const found = await run(nextReadback, ['--project', PROJECT, '--expect-next', 'want.txt'], { workspace: ws, gh, runCli });
+  assert.equal(found.rc, 0, found.err);
+  assert.ok(found.out.includes('expect-next: 1 not in the item list, in Next by item id (acme/app#7)\n'), found.out);
+  assert.ok(found.out.endsWith('expect-next: missing 0; extra 0\n'), found.out);
+
+  fs.writeFileSync(path.join(dir, 'want.txt'), 'acme/app#2\nacme/app#8\n');
+  const wrong = await run(nextReadback, ['--project', PROJECT, '--expect-next', 'want.txt'], { workspace: ws, gh, runCli });
+  assert.equal(wrong.rc, 1);
+  assert.ok(wrong.out.endsWith('expect-next: missing 1 (acme/app#8); extra 0\n'), wrong.out);
+});
+
 test('R240: next-readback exits 1 when iteration list fails or gives no layout for the project', async () => {
   const ws = workspace();
   const gh = readbackGh([]);

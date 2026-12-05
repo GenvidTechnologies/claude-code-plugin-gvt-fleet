@@ -7,7 +7,11 @@
 // Writes <dir>/readback-<owner>-<N>.json and prints the same JSON: { project, pointer, items, now, next },
 // where now and next are { id, title, items: ["<owner/repo>#<N> <OPEN|CLOSED>", ...] } sorted by key.
 // With --expect-next (a file with one owner/repo#N per line, a name in the work dir or an absolute path),
-// it also prints "expect-next: missing <n> (<keys>); extra <m> (<keys>)" and exits 1 on a difference.
+// it also prints "expect-next: missing <n> (<keys>); extra <m> (<keys>)" and exits 1 on a difference. The item
+// list can miss an item right after a write, so an expected ref that the list does not show in Next is read by
+// item id (the issue's project item, then its Iteration value); it is missing only when that read does not give
+// Next either. Refs found that way are printed on a line before the summary: "expect-next: <n> not in the item
+// list, in Next by item id (<keys>)". "extra" still comes from the list alone.
 // Run it before and after the writes to show that Now did not change.
 // Exit codes: 0 read (and, with --expect-next, equal), 1 refused folder, a failed `iteration list` or a
 // GitHub failure, or a difference from --expect-next, 64 usage.
@@ -15,6 +19,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createGh } from '../../../cli/lib/gh.mjs';
 import { run } from '../../../cli/lib/proc.mjs';
+import { readIssueItem, readItemIteration, readProjectField } from '../../../cli/lib/projects.mjs';
 import {
   isEntry,
   need,
@@ -59,10 +64,38 @@ export async function main(argv, deps = {}) {
 
     if (o['expect-next'] !== undefined) {
       if (typeof o['expect-next'] !== 'string') throw failure('missing value for --expect-next', 64);
-      const want = fs.readFileSync(path.resolve(dir, o['expect-next']), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map((l) => l.toLowerCase()).sort();
+      const refs = fs.readFileSync(path.resolve(dir, o['expect-next']), 'utf8').split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const want = refs.map((l) => l.toLowerCase()).sort();
       const got = report.next.items.map((l) => l.split(' ')[0].toLowerCase()).sort();
-      const missing = want.filter((k) => !got.includes(k));
+      // The project's item list can miss an item right after a write, so an expected ref that the list does not
+      // show in Next is read again by item id; it counts as missing only when that read disagrees too.
+      const notListed = refs.filter((r) => !got.includes(r.toLowerCase()));
+      const byId = [];
+      if (notListed.length && next) {
+        let projectId = null;
+        try {
+          projectId = (await readProjectField(gh, project)).projectId ?? null;
+        } catch (e) {
+          out.write(`expect-next: cannot read the project id: ${e.message}\n`);
+        }
+        for (const ref of projectId ? notListed : []) {
+          const m = /^(.+)#(\d+)$/.exec(ref);
+          if (!m) continue;
+          try {
+            const item = await readIssueItem(gh, { repo: m[1], number: Number(m[2]), projectId });
+            if (!item.itemId) continue;
+            const iterationId = await readItemIteration(gh, { itemId: item.itemId, projectId });
+            if (iterationId === next.id) byId.push(ref.toLowerCase());
+          } catch (e) {
+            // A read that fails leaves the ref missing: nothing shows it in Next.
+            out.write(`expect-next: cannot read ${ref} by item id: ${e.message}\n`);
+          }
+        }
+      }
+      const present = [...got, ...byId];
+      const missing = want.filter((k) => !present.includes(k));
       const extra = got.filter((k) => !want.includes(k));
+      if (byId.length) out.write(`expect-next: ${byId.length} not in the item list, in Next by item id (${byId.sort().join(', ')})\n`);
       out.write(`expect-next: missing ${missing.length}${missing.length ? ` (${missing.join(', ')})` : ''}; extra ${extra.length}${extra.length ? ` (${extra.join(', ')})` : ''}\n`);
       if (missing.length || extra.length) return 1;
     }

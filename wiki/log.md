@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-04
 
+* **Update**: `wiki/entire-comparison.md` (retro of the Entire comparison). The gvt-wiki file that the page cites is written with its folder and its repository, `skills/maintain-wiki/scripts/lib/md-links.mjs` in gvt-wiki. Each idea names its outcome: a comment on GenvidTechnologies/claude-code-plugin-gvt-dev#882, GenvidTechnologies/claude-code-plugin-gvt-wiki#103 with its measure on this wiki, and #271. No `raw/` capture drove this run: the sources are the filed issues and the retro of the comparison.
+
 * **Creation**: `wiki/entire-comparison.md`, listed in `wiki/index.md` under Design. It compares the gvt plugins with Entire (entire.com, read on 2026-12-04: its site, docs, blog, the public repositories `entireio/cli`, `skills`, `entire-brain`, `entire-graph` and `searchmark` at pinned commits, and three outside sources) on session capture, review with Trails, memory and search, handoff, and private text. It proposes three ideas (a check of outgoing issue and pull request text in gvt-dev, a code-anchor check in gvt-wiki's lint, and a per-worker token record at `wrap` in gvt-fleet), and records the ideas set aside and the ones not to adopt. No `raw/` capture drove this run: the sources are Entire's public pages and repositories cited in the page's `sources`.
 
 ## 2026-12-03

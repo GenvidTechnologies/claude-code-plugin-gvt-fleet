@@ -96,6 +96,13 @@ the code, as the `R223` tests of #165 do. The analyst proposed `Standalone`,
 the road block of its origin #148, and the coach chose G16, the road block of
 #165.
 
+Read the goal text of each candidate block with the recipe "Read road block
+goals". The dry run of "Set road block" prints the option names only, and
+`road-block <ref>` with no option exits 64 (#286). Observed in the triage of
+#286, #291 and #292: the triage prompt said to run `road-block` without
+`--apply` to read the options, and the goal texts of G11, G16, G18 and G23
+came from the GraphQL query of that recipe.
+
 A follow-up of a closed issue takes the road block of that issue when the
 block's goal text names the follow-up's surface. This holds also when the
 closed issue was the last item that the block's "Done when" names, and the
@@ -516,6 +523,23 @@ ran the installed plugin's CLI, and the workspace's private-name pattern,
 which is broader than the leak guard's, matched 16 lines in 4 files. The body
 names the pattern with each count, because two patterns give two counts.
 
+Since #279 (0.11.0), this plugin ships the workspace's wrap and triage task
+helpers in the coach skill, and the workspace's grooming skill as
+`/gvt-fleet:groom`. An issue written against the workspace's copies, such as an
+issue copied from the workspace's tracker, is checked claim by claim against
+the shipped skill and its scripts, and says which skill the observation used.
+Observed in triage on #291: the observation came from the workspace's earlier
+grooming skill, and four of its claims were false for `/gvt-fleet:groom` at
+0.11.0. For example, the body said that `scripts/dump.mjs` prints the issues,
+while it prints counts, and that "Housekeeping, batch 1" adds an issue to the
+project, while it adds none.
+
+A sentence of an open issue that leaves a part to "a workspace issue" is
+checked the same way, because the part can have moved into this plugin since.
+Observed in triage on #292: #89 left the skills and the triage dispatch script
+that pass `--allow-self` to a workspace issue, #279 moved them into this
+plugin, and #292 was filed for the gap and folded into #89.
+
 An issue that drafts text about the CLI for a person to read, such as a README
 overview or a wiki guide page, checks each sentence of the draft that says
 what a command does against the command reference (`wiki/coordinator.md` and
@@ -705,6 +729,7 @@ When a recipe's set would be empty, omit its --remove-label flag.
 - List iterations: `node plugin/cli/bin/gvt-fleet.mjs --workspace <workspace root> --json iteration list GenvidTechnologies/1`, run in a checkout of this repository that is up to date with `origin/main`. `<workspace root>` is the folder of the gvt-fleet workspace, which holds `config/`, `state/` and `repos/`. It writes nothing. Each entry of `iterations` has a `role`: `now`, `next`, `planned` or `completed`. A project with no entry whose `role` is `next` has no next iteration. Ran in the triage of #178.
 - Set coordinator class: `node plugin/cli/bin/gvt-fleet.mjs --workspace <workspace root> --json class {ref} {class}`, run in a checkout of this repository that is up to date with `origin/main`. With `--workspace`, the CLI reads that workspace's config and writes its state. Do not run the workspace's own `bin/gvt-fleet.mjs`: it is the copy of the CLI frozen at the tag `cli-source-moved` (decision record 0023), and the workspace removes it. On 2026-11-25, in the triage of #178, its `bin/gvt-fleet.mjs`, `lib/commands.mjs` and `lib/user-settings.mjs` already differed from this repository's copies. `{ref}` is the issue's `owner/name#{id}`, and `{class}` is `now`, `next` or `later` in lowercase. For `now` or `next` the command adds the issue to the project when it is not in it, and puts its item in the current or the next iteration. For `later` it clears a Now or Next value; it does not add an issue to the project. It reads the value back, and writes the coordinator's cache when the readback agrees and `sync` has read the project. A result with `status` `noop` means that the issue already had the class. A result with `status` `refused` and exit 1 is a closed issue, a project with no Iteration field, or `now` or `next` when the project has no current or no next iteration.
 - Set road block: `node plugin/cli/bin/gvt-fleet.mjs --workspace <workspace root> --json road-block GenvidTechnologies/claude-code-plugin-gvt-fleet#{id} {roadBlockId}`, run in a checkout of this repository that is up to date with `origin/main`. This is the `gvt-fleet road-block` command. `{roadBlockId}` is the first word of the option's name, for example `G11`, or `Standalone`. Run it once without `--apply` and show the coach its result as the preview of the write. The dry run writes nothing and exits 0. Its result has `status` `dry-run`, the `options` of the `Road block` field, the `previous` value, and `wouldAdd` and `wouldWrite`. Read the option names from it. Then run the same command with `--apply`. It adds the issue to the project when it is not in it, writes the value only when it differs, and reads it back by the item's id. A result with `status` `noop` means that the issue already had the value. A result with `status` `refused` and exit 1 is a closed issue, a project with no `Road block` field, or an option that is unknown or matches more than one option. A result with `status` `failed` and exit 1 is a write error or a readback that does not match.
+- Read road block goals: `gh api graphql -F query=@{tmpfile}`, where `{tmpfile}` holds `query { organization(login: "GenvidTechnologies") { projectV2(number: 1) { field(name: "Road block") { ... on ProjectV2SingleSelectField { options { name description } } } } } }`. It writes nothing. The `description` of each option holds its goal and its "Done when". Remove this recipe when `road-block` prints the descriptions (#286). Ran in the triage of #286, #291 and #292.
 - Stamp triaged: `gh issue edit {id} --add-label {triagedLabel}`
 
 Read the labels back after this edit: confirm the issue now carries exactly the intended labels before it is stamped triaged (use the tracker's read-one query, or the native issue view).

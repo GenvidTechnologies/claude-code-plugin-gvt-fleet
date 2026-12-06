@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-05
 
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #286, #291 and #292). Road block: read the goal text of each candidate block with the new recipe "Read road block goals", a read-only GraphQL query, until `road-block` prints the option descriptions (#286). Required fields: an issue written against the workspace's copies of the skills that #279 moved into this plugin is checked claim by claim against the shipped skill and its scripts, and a sentence that leaves a part to a workspace issue is checked for such a move. No `raw/` capture drove this run: the source is the triage of #286, #291 and #292.
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #271, #272 and #283). Road block: a split issue linked under a parent in the project joins the project with no road block, and still needs its own "Set road block" write and readback. Required fields: the private-name scan with no argument also reads `plugin/skills`, since #279. An acceptance row that refuses a bad flag value of a skill script also covers a flag with no value. An issue cites a change in another plugin by the pull request that brought it to that plugin's `main`, or by the file on `main`. An issue that changes a script or step of one skill names every skill that runs it. No `raw/` capture drove this run: the source is the triage of #271, #272 and #283.
 
 ## 2026-12-04

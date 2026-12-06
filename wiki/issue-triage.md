@@ -540,6 +540,18 @@ Observed in triage on #292: #89 left the skills and the triage dispatch script
 that pass `--allow-self` to a workspace issue, #279 moved them into this
 plugin, and #292 was filed for the gap and folded into #89.
 
+Decision record 0031, "Ship the workspace's wrap and grooming helpers as plugin
+skill scripts", lists under "Not shipped" the workspace helpers that this
+plugin left out on purpose: "`clean-branches` is not shipped: rule 17 of the
+coach skill stays, and #128 owns branch deletion. `gql-guard` is not shipped:
+the fake-project tests replace it." Record 0030 repeats the first. An issue
+that asks to ship one of these helpers, or to replace what a workspace loses
+when it removes its copies, changes a choice that a decision record states, so
+it quotes that line. Observed in triage on #293 and #294: both asked for a
+workspace helper that the plugin had not shipped, and quoted neither record.
+#293 was rewritten to quote both records. #294 was closed as not planned: the
+`R240` and `R241` tests already assert that no groom dry run writes.
+
 An issue that drafts text about the CLI for a person to read, such as a README
 overview or a wiki guide page, checks each sentence of the draft that says
 what a command does against the command reference (`wiki/coordinator.md` and
@@ -702,6 +714,13 @@ entry may have the `source` `deferral`. Observed in the triage of #190: the
 first draft wrote "the refactoring audit skill of
 GenvidTechnologies/claude-code-plugin-gvt-dev#1142", and `extract` read a
 deferral reference to that issue.
+
+The same form holds for a wait on a release of this plugin, such as a removal
+that ships one release after the change it follows. Done in the triage of
+#298: it removes the `--allow-self` switch, which #89 keeps as a no-op for one
+release. Its body has `Blocked by #89` and "Deferred until this plugin tags the
+release that ships the no-op switch of the blocking issue above", and
+`extract` lists that line under `triggers` with no `deferral` reference.
 
 ## Mutation recipes
 

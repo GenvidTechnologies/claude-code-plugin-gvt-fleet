@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-06
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #293, #294, #295 and #298). Required fields: decision record 0031 lists under "Not shipped" the workspace helpers that this plugin left out on purpose (`clean-branches`, `gql-guard`), and an issue that asks to ship one quotes that line. Dependencies: the `Deferred until` form also holds for a wait on a release of this plugin. No `raw/` capture drove this run: the source is the triage of #293, #294, #295 and #298.
+
 ## 2026-12-05
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #286, #291 and #292). Road block: read the goal text of each candidate block with the new recipe "Read road block goals", a read-only GraphQL query, until `road-block` prints the option descriptions (#286). Required fields: an issue written against the workspace's copies of the skills that #279 moved into this plugin is checked claim by claim against the shipped skill and its scripts, and a sentence that leaves a part to a workspace issue is checked for such a move. No `raw/` capture drove this run: the source is the triage of #286, #291 and #292.

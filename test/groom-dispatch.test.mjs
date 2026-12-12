@@ -192,15 +192,18 @@ test('R241: --apply writes the prompt file under state/prompts and runs dispatch
   assert.match(r.out, /dispatched\tkey=example-org\/webapp@groom\tshortId=a1b2c3/);
 });
 
-test('R241: --allow-self goes to dispatch only when given, and --project goes to iteration list', async () => {
+test('R241: --project goes to iteration list, and dispatch never gets --allow-self', async () => {
   const plain = await run(['--apply', '--project', PROJECT, 'next-only', REPO, 'groom'], { layout: RUNNING });
   assert.equal(plain.code, 0, plain.err);
   assert.deepEqual(plain.cli.calls[0].args, ['--json', 'iteration', 'list', PROJECT]);
   assert.equal(plain.cli.dispatches()[0].args.includes('--allow-self'), false);
+});
+
+test('R241: --apply with --allow-self before the mode writes no prompt file and dispatches nothing (#89)', async () => {
   const self = await run(['--apply', '--allow-self', 'next-only', REPO, 'groom'], { layout: RUNNING });
-  assert.equal(self.code, 0, self.err);
-  assert.deepEqual(self.cli.calls[0].args, ['--json', 'iteration', 'list']);
-  assert.ok(self.cli.dispatches()[0].args.includes('--allow-self'));
+  assert.equal(self.code, 64, self.err);
+  assert.deepEqual(self.cli.calls, []);
+  assert.deepEqual(self.fsx.writes, []);
 });
 
 test('R241: a mode that does not fit the project is refused with exit 1, and nothing is dispatched or written', async () => {

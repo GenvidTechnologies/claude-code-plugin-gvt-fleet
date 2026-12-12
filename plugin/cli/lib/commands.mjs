@@ -972,16 +972,15 @@ const DISPATCH_LISTS = ['--also', '--group'];
 
 /**
  * Split the arguments of `dispatch` into its flags and its positional arguments.
- * Returns {allowSelf, task, rest, values: {flag: value | [values]}} or {error}.
+ * Returns {task, rest, values: {flag: value | [values]}} or {error}. `--allow-self` is accepted and has no effect (#89).
  */
 export function parseDispatchArgs(args) {
   const values = { '--also': [], '--group': [] };
   const rest = [];
-  let allowSelf = false;
   let task = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--allow-self') allowSelf = true;
+    if (a === '--allow-self') continue; // no effect since #89; accepted for one release
     else if (a === '--task') task = true;
     else if (DISPATCH_VALUE_FLAGS.includes(a)) {
       if (i + 1 >= args.length) return { error: `${a} needs a value` };
@@ -990,7 +989,7 @@ export function parseDispatchArgs(args) {
       else if (values[a] !== undefined) return { error: `${a} is given twice` };
       else values[a] = v;
     } else if (a.startsWith('-')) {
-      return { error: `${JSON.stringify(a)} starts with -; the flags are --allow-self, --task, ${DISPATCH_VALUE_FLAGS.join(', ')}, and a prompt must not start with -` };
+      return { error: `${JSON.stringify(a)} starts with -; the flags are --task, ${DISPATCH_VALUE_FLAGS.join(', ')}, and a prompt must not start with -` };
     } else rest.push(a);
   }
   const has = (f) => (DISPATCH_LISTS.includes(f) ? values[f].length > 0 : values[f] !== undefined);
@@ -1002,7 +1001,7 @@ export function parseDispatchArgs(args) {
   if (has('--owners-version') && !/^[1-9][0-9]*$/.test(values['--owners-version'])) return { error: `--owners-version ${JSON.stringify(values['--owners-version'])} is not a positive whole number` };
   if (task ? rest.length < 2 || rest.length > 3 : rest.length < 1 || rest.length > 2) return { error: 'usage' };
   if (has('--prompt-file') && rest.length === (task ? 3 : 2)) return { error: 'give the prompt as an argument or with --prompt-file, not both' };
-  return { allowSelf, task, rest, values };
+  return { task, rest, values };
 }
 
 /** The text of a file named on the command line, without a byte order mark, or {error}. */
@@ -1021,11 +1020,11 @@ function readArgFile(flag, file) {
 export async function dispatchCommand(ctx, args) {
   const parsed = parseDispatchArgs(args);
   if (parsed.error) {
-    const usage = 'usage: gvt-fleet dispatch [--allow-self] [--also <ref>]... [--owners-file <path> --owners-version <n> --group <ref>...] <ref> [prompt | --prompt-file <path>]\n       gvt-fleet dispatch --task [--allow-self] <repo> <slug> [prompt | --prompt-file <path>]';
+    const usage = 'usage: gvt-fleet dispatch [--also <ref>]... [--owners-file <path> --owners-version <n> --group <ref>...] <ref> [prompt | --prompt-file <path>]\n       gvt-fleet dispatch --task <repo> <slug> [prompt | --prompt-file <path>]';
     ctx.err(parsed.error === 'usage' ? usage : `gvt-fleet dispatch: ${parsed.error}`);
     return EXIT_USAGE;
   }
-  const { allowSelf, task, rest, values } = parsed;
+  const { task, rest, values } = parsed;
   let prompt = rest[task ? 2 : 1];
   if (values['--prompt-file'] !== undefined) {
     const r = readArgFile('--prompt-file', values['--prompt-file']);
@@ -1063,7 +1062,6 @@ export async function dispatchCommand(ctx, args) {
         defaultBranch: defaultBranchOf(config, cache, entry.repo),
         cloneUrl: ctx.cloneUrlOf?.(entry.repo),
         prompt,
-        allowSelf,
         ...(await createInputs(ctx, { clock, workspace })),
       });
       return reportDispatch(ctx, r);
@@ -1097,7 +1095,6 @@ export async function dispatchCommand(ctx, args) {
       prompt,
       also,
       owners,
-      allowSelf,
       extract,
       branchRecord: { repos: record.repos, remoteHeads: cache.remoteHeads() },
       ...(await createInputs(ctx, { clock, workspace })),

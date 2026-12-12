@@ -1,11 +1,10 @@
 // Start a triage task worker for one repository.
-// Usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name>=<n,n,...>
+// Usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] <owner/name>=<n,n,...>
 // Exactly one repository per run. The prompt goes to <workspace>/state/prompts/<owner>-<name>@triage.txt
 // and to the worker through `dispatch --task <owner/name> triage --prompt-file <file>`.
 // Without --apply it is a dry run: it prints the prompt and the dispatch command, writes no file and
 // dispatches nothing (the file named in the command is written only with --apply). With --apply it
-// writes the prompt file, then dispatches. --allow-self goes to dispatch only when given, and only with
-// the coach's yes: it lets the task start in the workspace repository.
+// writes the prompt file, then dispatches.
 // The prompt names the absolute command of the installed CLI for `road-block`.
 // Exit codes: 0 dispatched (or dry run), 1 the dispatch failed or was refused, 64 usage.
 import {
@@ -23,7 +22,7 @@ import {
   writePromptFile,
 } from '../../../cli/lib/task-dispatch.mjs';
 
-const USAGE = 'usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name>=<n,n,...>';
+const USAGE = 'usage: node dispatch-triage.mjs [--workspace <folder>] [--apply] <owner/name>=<n,n,...>';
 const ITEM = /^([^=\s/]+\/[^=\s/]+)=(\d+(?:,\d+)*)$/;
 const fwd = (p) => String(p).replace(/\\/g, '/');
 
@@ -35,7 +34,7 @@ export async function main(argv, deps = {}) {
   const out = deps.out ?? process.stdout;
   const err = deps.err ?? process.stderr;
   const runCli = deps.runCli ?? defaultRunCli;
-  const opts = parseArgs(argv, { switches: ['allow-self'] });
+  const opts = parseArgs(argv);
   const m = opts._.length === 1 ? ITEM.exec(opts._[0]) : null;
   if (m === null) {
     err.write(`${USAGE}\n${opts._.length > 1 ? 'one repository per run\n' : ''}`);
@@ -62,11 +61,10 @@ export async function main(argv, deps = {}) {
 
   const roadBlockCommand = `node "${fwd(CLI_PATH)}" --workspace "${fwd(workspace)}" road-block`;
   const prompt = triagePrompt({ repo, issues, roadBlockCommand });
-  const allowSelf = opts['allow-self'] === true;
   if (opts.apply !== true) {
     const file = promptFilePath(workspace, repo, 'triage');
     out.write(`${repo}\tdry run: no file written, nothing dispatched\n  prompt: ${prompt}\n`);
-    out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug: 'triage', file: fwd(file), allowSelf }).slice(1).join(' ')}\n`);
+    out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug: 'triage', file: fwd(file) }).slice(1).join(' ')}\n`);
     return 0;
   }
   let file;
@@ -76,7 +74,7 @@ export async function main(argv, deps = {}) {
     err.write(`${e.message}\n`);
     return 1;
   }
-  return dispatchTask({ runCli, workspace, repo, slug: 'triage', file, allowSelf, out, err });
+  return dispatchTask({ runCli, workspace, repo, slug: 'triage', file, out, err });
 }
 
 if (isEntry(import.meta.url)) {

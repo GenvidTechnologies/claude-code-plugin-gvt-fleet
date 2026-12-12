@@ -7,6 +7,11 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`dispatch` no longer refuses the workspace's own repository.** The `self-repo` pre-check is gone: an issue or a task of the workspace repository is dispatched like any other, because its worker runs in a worktree of the base clone, never in the workspace checkout. `--allow-self` is still accepted and has no effect, so that a caller that passes it does not exit 64; a later release removes it. The coach skill no longer asks for a yes before such a dispatch and no longer passes the flag. `dispatch-triage.mjs`, `dispatch-release.mjs` and `dispatch-groom.mjs` drop their `--allow-self` switch: a stray `--allow-self` before the first argument now takes that argument as its value, and the script exits 64 and dispatches nothing. The groom skill starts a triage task for the workspace's own repository too, instead of triaging it in its own session (#89).
+  - **Consumers:** the contract number does not change. `dispatch` no longer reports the `step` value `self-repo`.
+
 ## [0.11.0] - 2026-12-04
 
 ### Changed

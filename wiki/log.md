@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-11
+
+* **Update**: `wiki/coordinator/workers.md`, `wiki/coordinator/reading.md`, `wiki/coordinator.md` and `wiki/skill-scripts.md` (#89). `dispatch` no longer refuses an issue or a task of the workspace repository, and `--allow-self` is accepted with no effect. The three dispatch scripts drop their `--allow-self` switch from their usage lines and their `--apply` sentences. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/dispatch.mjs` and the scripts.
+
 ## 2026-12-06
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #293, #294, #295 and #298). Required fields: decision record 0031 lists under "Not shipped" the workspace helpers that this plugin left out on purpose (`clean-branches`, `gql-guard`), and an issue that asks to ship one quotes that line. Dependencies: the `Deferred until` form also holds for a wait on a release of this plugin. No `raw/` capture drove this run: the source is the triage of #293, #294, #295 and #298.

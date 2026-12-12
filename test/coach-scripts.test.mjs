@@ -641,7 +641,7 @@ test('R235: dispatch-triage without --apply prints the prompt and the command, a
   assert.ok(t.out.text().includes('dispatch --task acme/app triage --prompt-file'), t.out.text());
 });
 
-test('R235: dispatch-triage --apply dispatches a task named triage with --prompt-file, and --allow-self only when given', async () => {
+test('R235: dispatch-triage --apply dispatches a task named triage with --prompt-file, and never passes --allow-self', async () => {
   const t = taskRun();
   assert.equal(await dispatchTriage(['acme/app=4', '--apply'], t.deps), 0);
   assert.equal(t.calls.length, 1);
@@ -653,10 +653,13 @@ test('R235: dispatch-triage --apply dispatches a task named triage with --prompt
   assert.ok(!t.calls[0].args.includes('--allow-self'));
   assert.ok(t.out.text().includes('created'), t.out.text());
 
+});
+
+test('R235: dispatch-triage --apply with --allow-self before its item writes no prompt file and dispatches nothing (#89)', async () => {
   const s = taskRun();
-  assert.equal(await dispatchTriage(['--apply', '--allow-self', 'acme/app=4'], s.deps), 0);
-  assert.deepEqual(s.calls[0].args.slice(0, 5), ['--json', 'dispatch', '--task', '--allow-self', 'acme/app']);
-  assert.equal(s.calls[0].args.filter((a) => a === '--allow-self').length, 1);
+  assert.equal(await dispatchTriage(['--apply', '--allow-self', 'acme/app=4'], s.deps), 64);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual(s.writes, []);
 });
 
 test('R235: dispatch-triage exits 64 with no call for two repositories or a bad item, and 1 for a refused dispatch', async () => {
@@ -666,7 +669,7 @@ test('R235: dispatch-triage exits 64 with no call for two repositories or a bad 
     assert.deepEqual(t.calls, []);
     assert.deepEqual(t.writes, []);
   }
-  const r = taskRun({ rc: 1, json: { status: 'refused', step: 'self-repo', reason: 'workspace repository' } });
+  const r = taskRun({ rc: 1, json: { status: 'refused', step: 'base-clone', reason: 'base clone not usable' } });
   assert.equal(await dispatchTriage(['acme/app=1', '--apply'], r.deps), 1);
 });
 
@@ -712,16 +715,20 @@ test('R235: dispatch-release without --apply prints the prompt and the command, 
   assert.ok(t.out.text().includes('dispatch --task acme/app release --prompt-file'), t.out.text());
 });
 
-test('R235: dispatch-release --apply dispatches a task named release with --prompt-file, and --allow-self only when given', async () => {
+test('R235: dispatch-release --apply dispatches a task named release with --prompt-file, and never passes --allow-self', async () => {
   const t = taskRun();
   assert.equal(await dispatchRelease(['acme/app', 'v1.2.3', '--apply'], t.deps), 0);
   assert.deepEqual(t.calls[0].args.slice(0, 5), ['--json', 'dispatch', '--task', 'acme/app', 'release']);
   assert.equal(t.calls[0].args[5], '--prompt-file');
   assert.ok(!t.calls[0].args.includes('--allow-self'));
   assert.equal(t.writes.find((x) => x.op === 'write').p, PROMPT_FILE.replace('@triage', '@release'));
+});
+
+test('R235: dispatch-release --apply with --allow-self before its repository writes no prompt file and dispatches nothing (#89)', async () => {
   const s = taskRun();
-  assert.equal(await dispatchRelease(['--allow-self', 'acme/app', 'v1.2.3', '--apply'], s.deps), 0);
-  assert.equal(s.calls[0].args[3], '--allow-self');
+  assert.equal(await dispatchRelease(['--allow-self', 'acme/app', 'v1.2.3', '--apply'], s.deps), 64);
+  assert.deepEqual(s.calls, []);
+  assert.deepEqual(s.writes, []);
 });
 
 test('R235: dispatch-release exits 64 with no call for a missing repository or a tag that is not vX.Y.Z', async () => {

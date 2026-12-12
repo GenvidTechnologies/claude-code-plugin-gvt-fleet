@@ -129,7 +129,7 @@ async function startTraces(deps, t) {
  * claim: the status of the claim step ('held', 'noop', 'refused', 'failed'), or null when a pre-check stopped dispatch first.
  * rollback: 'released' | 'failed' (the lease is left `releasing`) | 'kept' (the claim stays on purpose) | 'not-needed' (the claim was not ours) | null.
  * deps: what createWorktree takes ({git, claude, gh, sleep, now, findHolders}).
- * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, also?, owners?, allowSelf?, extract?, branchRecord?}
+ * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, also?, owners?, extract?, branchRecord?}
  * `also` and `owners` add the sentence of a linked group to the prompt (see composePrompt).
  */
 export async function dispatchIssue(deps, a) {
@@ -139,11 +139,6 @@ export async function dispatchIssue(deps, a) {
   const stop = (step, reason) => ({ status: 'refused', key, step, claim: null, rollback: null, reason });
 
   // Pre-checks: no writes and no GitHub call.
-  if (!a.allowSelf) {
-    const own = await workspaceRepo(deps.git, a.workspace);
-    if (own === null) return stop('self-repo', 'cannot read the workspace repository (the origin remote of the workspace); pass --allow-self to dispatch anyway');
-    if (own.toLowerCase() === repo.toLowerCase()) return stop('self-repo', `${repo} is the workspace repository; pass --allow-self to dispatch it`);
-  }
   if (!a.defaultBranch) return stop('default-branch', 'default branch unknown; run gvt-fleet sync first');
   const pre = await inspectClone({ git: deps.git, reposDir: a.reposDir, repo, defaultBranch: a.defaultBranch });
   if (pre.status === 'skipped') return stop('base-clone', `base clone not usable: ${pre.reason}`);
@@ -204,7 +199,7 @@ async function idTaken(deps, t) {
  * Start a task worker: a lease with no GitHub issue behind it, then the shared start. It makes no GitHub call.
  * Returns the same result object as dispatchIssue. `key` is the task key once the id is allocated, in every result
  * from then on (including a refusal such as "another run took <key>"); a refusal before that carries `owner/name@slug`.
- * a: {claims, cache, config, clock, repo, slug, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, allowSelf?}
+ * a: {claims, cache, config, clock, repo, slug, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?}
  */
 export async function dispatchTask(deps, a) {
   const { repo, slug } = a;
@@ -215,11 +210,6 @@ export async function dispatchTask(deps, a) {
   const stop = (step, reason) => ({ status: 'refused', key: key ?? prefix, step, claim: null, rollback: null, reason });
 
   // Pre-checks: no writes and no GitHub call.
-  if (!a.allowSelf) {
-    const own = await workspaceRepo(deps.git, a.workspace);
-    if (own === null) return stop('self-repo', 'cannot read the workspace repository (the origin remote of the workspace); pass --allow-self to dispatch anyway');
-    if (own.toLowerCase() === repo.toLowerCase()) return stop('self-repo', `${repo} is the workspace repository; pass --allow-self to dispatch it`);
-  }
   if (!a.defaultBranch) return stop('default-branch', 'default branch unknown; run gvt-fleet sync first');
   const pre = await inspectClone({ git: deps.git, reposDir: a.reposDir, repo, defaultBranch: a.defaultBranch });
   if (pre.status === 'skipped') return stop('base-clone', `base clone not usable: ${pre.reason}`);

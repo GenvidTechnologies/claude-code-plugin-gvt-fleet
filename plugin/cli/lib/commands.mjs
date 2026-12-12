@@ -36,6 +36,7 @@ import {
   setClass,
 } from './classes.mjs';
 import { setRoadBlock } from './road-block.mjs';
+import { workspaceUpdate, workspaceUpdateLine } from './workspace-update.mjs';
 import {
   IterationRefusal,
   endDay,
@@ -1156,6 +1157,8 @@ function reportWrap(ctx, r) {
   for (const n of r.notes ?? []) ctx.err(`${r.key}: ${n}`);
   if (r.branchRecord?.warning) ctx.err(`${r.key}: ${r.branchRecord.warning}`);
   if (r.branchRecord?.recorded || r.branchRecord?.dropped) ctx.err(`${r.key}: config/branches.json changed; commit it`);
+  const updateLine = workspaceUpdateLine(r.workspaceUpdate);
+  if (updateLine) ctx.err(`${r.key}: ${updateLine}`);
   const steps = Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ');
   printResult(ctx, r, `${r.key}: ${r.status}${r.nothing ? ' (nothing to do)' : ''} (${steps})${r.hint && ok ? ` ${r.hint}` : ''}`);
   return ok ? 0 : EXIT_RUNTIME;
@@ -1166,11 +1169,14 @@ export async function wrapCommand(ctx, args) {
     ctx.err('usage: gvt-fleet wrap <ref>');
     return EXIT_USAGE;
   }
-  return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, reposDir }) => {
+  return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, reposDir, workspace }) => {
     const ref = parseWorkerRef(args[0], config);
     const { wrapIssue, wrapTask } = await import('./wrap.mjs');
     const common = { claims, cache, config, clock, key: ref.key, reposDir, defaultBranch: defaultBranchOf(config, cache, ref.repo), stateDir: ctx.stateDir };
-    if (ref.kind === 'task') return reportWrap(ctx, await wrapTask(deps, { ...common, closingPrs: [] }));
+    // After a wrap, say whether the merge landed in the workspace's own repository and the workspace checkout needs a pull (#89).
+    const withUpdate = async (r) =>
+      r.status === 'wrapped' ? { ...r, workspaceUpdate: await workspaceUpdate(deps.git, { workspace, repo: ref.repo, defaultBranch: common.defaultBranch }) } : r;
+    if (ref.kind === 'task') return reportWrap(ctx, await withUpdate(await wrapTask(deps, { ...common, closingPrs: [] })));
     const branchRecord = { recordFile: recordFileOf(ctx), lockFile: path.join(ctx.stateDir, 'branches.lock'), config, cache, clock };
     const { readIssueRefs } = await import('./nothing-to-lose.mjs');
     const r = await wrapIssue(deps, {
@@ -1180,7 +1186,7 @@ export async function wrapCommand(ctx, args) {
       readIssueRefs: () => readIssueRefs(deps.gh, ref.repo, ref.number),
       branchRecord,
     });
-    return reportWrap(ctx, r);
+    return reportWrap(ctx, await withUpdate(r));
   });
 }
 

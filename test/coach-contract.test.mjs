@@ -41,6 +41,7 @@ import {
   g,
   halfRemoveWorktree,
   makeTempDir,
+  pushCommit,
 } from './helpers/git-sandbox.mjs';
 
 // Same filter as bin/gvt-fleet.mjs: only the sqlite ExperimentalWarning is swallowed.
@@ -606,8 +607,9 @@ test('R111: wrap --json carries status, steps, problems, reason, holders, hint, 
   const merged = await worktreeSandbox(t, { closing: true, pr: (head) => ({ data: [{ number: 12, state: 'closed', merged_at: MERGED_AT, head: { sha: head }, base: { ref: 'main' } }] }) });
   assert.equal(await wrapCommand(merged.ctx, ['app#1']), 0, merged.err.join('\n'));
   const wrapped = parse(merged.out, 'wrap wrapped');
-  assertKeys(wrapped, { status: 'string', steps: 'object', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object' }, 'wrap wrapped');
+  assertKeys(wrapped, { status: 'string', steps: 'object', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object', workspaceUpdate: 'null|object' }, 'wrap wrapped');
   assert.equal(wrapped.status, 'wrapped');
+  assert.equal(wrapped.workspaceUpdate, null, 'acme/app is not the workspace repository');
   assertKeys(wrapped.steps, STEPS, 'wrap wrapped.steps');
   assertKeys(wrapped.pr, { number: 'number', state: 'string', mergedAt: 'string', headSha: 'string' }, 'wrap wrapped.pr');
   assert.equal(wrapped.proofs.length, 1);
@@ -652,6 +654,52 @@ test('R111: wrap --json carries status, steps, problems, reason, holders, hint, 
   assertKeys(nothing, { status: 'string', nothing: 'boolean', steps: 'object' }, 'wrap nothing');
   assert.equal(nothing.status, 'wrapped');
   assert.equal(nothing.nothing, true);
+});
+
+/** Make the sandbox workspace a checkout of acme/app on main, whose GitHub origin URL is rewritten to the sandbox origin. */
+async function workspaceIsApp(s) {
+  const url = 'https://github.com/acme/app.git';
+  await g(s.ws, 'remote', 'set-url', 'origin', url);
+  await g(s.ws, 'config', `url.${fwd(s.origin)}.insteadOf`, url);
+  await g(s.ws, 'fetch', 'origin', 'main');
+  await g(s.ws, 'reset', '--hard', 'origin/main');
+}
+
+test('R246: wrap of a merged issue in the workspace repository reports workspaceUpdate and prints the pull line, with no fetch by hand (#89)', async (t) => {
+  const merged = await worktreeSandbox(t, { closing: true, pr: (head) => ({ data: [{ number: 12, state: 'closed', merged_at: MERGED_AT, head: { sha: head }, base: { ref: 'main' } }] }) });
+  await workspaceIsApp(merged);
+  await pushCommit(merged.sandbox, 'merged.txt', 'the merge of the final pull request\n');
+  assert.equal(await wrapCommand(merged.ctx, ['app#1']), 0, merged.err.join('\n'));
+  const wrapped = parse(merged.out, 'wrap wrapped in the workspace repository');
+  assert.equal(wrapped.status, 'wrapped');
+  assertKeys(wrapped.workspaceUpdate, { status: 'string', behind: 'number', branch: 'string', defaultBranch: 'string' }, 'wrap workspaceUpdate');
+  assert.deepEqual(wrapped.workspaceUpdate, { status: 'behind', behind: 1, branch: 'main', defaultBranch: 'main' });
+  assert.ok(merged.err.includes('acme/app#1: the workspace checkout (on main) is behind origin/main by 1 commit; pull it'), merged.err.join('\n'));
+
+  // Up to date: current, and no line.
+  await g(merged.ws, 'merge', '--ff-only', 'origin/main');
+  merged.out.length = 0;
+  merged.err.length = 0;
+  merged.ctx.json = false;
+  assert.equal(await wrapCommand(merged.ctx, ['app#1']), 0, merged.err.join('\n'));
+  assert.deepEqual(merged.err.filter((l) => /workspace checkout/.test(l)), []);
+});
+
+test('R246: wrap of a task reports workspaceUpdate unknown when the workspace repository cannot be read (#89)', async (t) => {
+  const TASK = 'acme/app@docs.20261108.1';
+  const s = await dispatchSandbox({ t, remote: null });
+  s.ctx.json = true;
+  const claims = await openClaimsDb(path.join(s.stateDir, 'claims.db'));
+  try {
+    seedTaskLease(claims, { repo: REPO, slug: 'docs', date: '20261108', n: 1 });
+  } finally {
+    claims.close();
+  }
+  assert.equal(await wrapCommand(s.ctx, [TASK]), 0, s.err.join('\n'));
+  const wrapped = parse(s.out, 'wrap task, unknown workspace');
+  assertKeys(wrapped.workspaceUpdate, { status: 'string', reason: 'string' }, 'wrap workspaceUpdate unknown');
+  assert.equal(wrapped.workspaceUpdate.status, 'unknown');
+  assert.ok(s.err.some((l) => l.startsWith(`${TASK}: cannot tell whether the workspace checkout needs a pull: `)), s.err.join('\n'));
 });
 
 test('R156: wrap --json for a task carries status and steps with proof not-required, whether wrapped or refused', async (t) => {

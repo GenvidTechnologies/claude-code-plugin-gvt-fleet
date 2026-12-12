@@ -12,6 +12,11 @@ and follows [semantic versioning](https://semver.org/).
 - **`dispatch` no longer refuses the workspace's own repository.** The `self-repo` pre-check is gone: an issue or a task of the workspace repository is dispatched like any other, because its worker runs in a worktree of the base clone, never in the workspace checkout. `--allow-self` is still accepted and has no effect, so that a caller that passes it does not exit 64; a later release removes it. The coach skill no longer asks for a yes before such a dispatch and no longer passes the flag. `dispatch-triage.mjs`, `dispatch-release.mjs` and `dispatch-groom.mjs` drop their `--allow-self` switch: a stray `--allow-self` before the first argument now takes that argument as its value, and the script exits 64 and dispatches nothing. The groom skill starts a triage task for the workspace's own repository too, instead of triaging it in its own session (#89).
   - **Consumers:** the contract number does not change. `dispatch` no longer reports the `step` value `self-repo`.
 
+### Added
+
+- **`wrap` says when the workspace checkout needs a pull.** A `wrapped` result carries `workspaceUpdate`: `null` for a ref outside the workspace repository, else `behind` with the count and the checkout's branch, `current`, or `unknown` with a reason. For a ref in the workspace repository, `wrap` fetches the default branch in the workspace checkout to count, and prints one line for `behind` and `unknown`. The coach skill reads the key after `wrapped`: it offers the pull with the count and the branch, and says nothing when the checkout is up to date (#89).
+  - **Consumers:** the contract number does not change. `workspaceUpdate` is a new key.
+
 ## [0.11.0] - 2026-12-04
 
 ### Changed

@@ -582,7 +582,13 @@ gh issue create --repo <owner/name> --title "$(cat "${CLAUDE_PROJECT_DIR}/state/
 
 #### 3. The main checkout
 
-Run this step when the repository of `<ref>` is `coach.workspaceRepo`. The merge then landed in the workspace's own repository, and the main checkout, the folder `${CLAUDE_PROJECT_DIR}`, does not have it yet. When `coach.workspaceRepo` is null, say that the skill cannot tell whether the merge landed in the workspace's own repository, and that the coach can pull the main checkout by hand. Otherwise skip this step.
+Read `workspaceUpdate` of the `wrap` result. The coordinator reports it on `wrapped`: it fetched the default branch in the main checkout, the folder `${CLAUDE_PROJECT_DIR}`, and compared it with the checkout's HEAD.
+
+- `null`: the merge did not land in the workspace's own repository. Skip this step.
+- `status` `current`: the main checkout holds the merge. Say nothing and skip this step.
+- `status` `unknown`: show `reason`. Say that the skill cannot tell whether the main checkout needs a pull, and that the coach can pull it by hand. Skip the rest of this step.
+- Not reported (an older CLI): when the repository of `<ref>` is `coach.workspaceRepo`, offer the pull as below without a count. Otherwise skip this step.
+- `status` `behind`: say that the main checkout, on `branch` (a detached HEAD when it is null), is `behind` commits behind `origin/<defaultBranch>`, and offer the pull.
 
 Offer to pull the main checkout. Offer it before the coach commits `config/branches.json`: once `origin` has moved, a local commit on the old tip makes a fast-forward impossible. With a yes (rule 16):
 
@@ -709,7 +715,7 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 | `class` | `status`, `class`, `previous`, `reason` |
 | `why` | `ready`, `reasons` |
 | `dispatch` | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` |
-| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord`, `removalAttempts` |
+| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord`, `removalAttempts`, `workspaceUpdate` |
 | `worktree remove` | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` |
 | `release` | `status`, `reason` |
 

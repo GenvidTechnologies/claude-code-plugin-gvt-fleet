@@ -1,5 +1,5 @@
 // Start a grooming task worker for one repository.
-// Usage: node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] [--allow-self] <after-promote|next-only> <owner/name> <slug>
+// Usage: node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] <after-promote|next-only> <owner/name> <slug>
 // The mode says which grooming the worker does:
 //   after-promote  a promote ended an iteration today: the Standalone issues that join the new Now, the README
 //                  history and the next Next goal. Fits a project whose `iteration list` shows a Now that starts
@@ -14,8 +14,7 @@
 // gives both. The prompt goes to <workspace>/state/prompts/<owner>-<name>@<slug>.txt and to the worker through
 // `dispatch --task <owner/name> <slug> --prompt-file <file>`.
 // Without --apply it is a dry run: it reads, prints the prompt and the dispatch command, writes no file and
-// dispatches nothing. With --apply it writes the prompt file, then dispatches. --allow-self goes to dispatch only
-// when given, and only with the coach's yes.
+// dispatches nothing. With --apply it writes the prompt file, then dispatches.
 // Exit codes: 0 dispatched (or dry run), 1 a failed read, no project that fits, or the dispatch failed or was
 // refused, 64 usage.
 import path from 'node:path';
@@ -41,7 +40,7 @@ import { readRows } from './lib/iteration-items.mjs';
 import { failure, guarded, projectTarget } from './lib/work.mjs';
 
 const MODES = ['after-promote', 'next-only'];
-const USAGE = 'usage: node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] [--allow-self] <after-promote|next-only> <owner/name> <slug>';
+const USAGE = 'usage: node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] <after-promote|next-only> <owner/name> <slug>';
 const REPO = /^[^/\s]+\/[^/\s]+$/;
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const fwd = (p) => String(p).replace(/\\/g, '/');
@@ -71,7 +70,7 @@ export async function main(argv, deps = {}) {
   const out = deps.out ?? process.stdout;
   const err = deps.err ?? process.stderr;
   const runCli = deps.runCli ?? defaultRunCli;
-  const opts = parseArgs(argv, { switches: ['allow-self'] });
+  const opts = parseArgs(argv);
   const [mode, repo, slug] = opts._;
   if (opts._.length !== 3 || !MODES.includes(mode) || !REPO.test(repo) || !SLUG.test(slug)
     || (opts.project !== undefined && (typeof opts.project !== 'string' || !/^[^/\s]+\/\d+$/.test(opts.project)))) {
@@ -128,15 +127,14 @@ export async function main(argv, deps = {}) {
       workers: status.json.workers,
     });
 
-    const allowSelf = opts['allow-self'] === true;
     if (opts.apply !== true) {
       const file = promptFilePath(workspace, repo, slug);
       out.write(`${repo}\tdry run: no file written, nothing dispatched\n  prompt:\n${prompt}\n`);
-      out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug, file: fwd(file), allowSelf }).slice(1).join(' ')}\n`);
+      out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug, file: fwd(file) }).slice(1).join(' ')}\n`);
       return 0;
     }
     const file = writePromptFile({ workspace, repo, slug, prompt, fsImpl: deps.fs });
-    return dispatchTask({ runCli, workspace, repo, slug, file, allowSelf, out, err });
+    return dispatchTask({ runCli, workspace, repo, slug, file, out, err });
   });
 }
 

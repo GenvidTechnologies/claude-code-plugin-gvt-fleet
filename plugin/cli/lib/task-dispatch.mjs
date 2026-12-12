@@ -23,14 +23,14 @@ export function writePromptFile({ workspace, repo, slug, prompt, fsImpl = fs }) 
   return file;
 }
 
-/** The CLI arguments of `dispatch --task`. --allow-self only when asked. */
-export function dispatchTaskArgs({ repo, slug, file, allowSelf }) {
-  return ['--json', 'dispatch', '--task', ...(allowSelf ? ['--allow-self'] : []), repo, slug, '--prompt-file', file];
+/** The CLI arguments of `dispatch --task`. */
+export function dispatchTaskArgs({ repo, slug, file }) {
+  return ['--json', 'dispatch', '--task', repo, slug, '--prompt-file', file];
 }
 
 /** Runs `dispatch --task` and prints one result line. Returns the exit code. */
-export async function dispatchTask({ runCli, workspace, repo, slug, file, allowSelf, out, err }) {
-  const r = await runCli(dispatchTaskArgs({ repo, slug, file, allowSelf }), { workspace });
+export async function dispatchTask({ runCli, workspace, repo, slug, file, out, err }) {
+  const r = await runCli(dispatchTaskArgs({ repo, slug, file }), { workspace });
   const j = r.json;
   if (j === null || typeof j !== 'object') {
     out.write(`${repo}\trc=${r.rc}\tNO JSON\t${String(r.stderr ?? '').trim().slice(0, 300)}\n`);

@@ -92,7 +92,7 @@ Keep `coach.workspaceRepo` (`owner/name`) for the later steps.
 
 When the command exits 0 and stderr has lines that start with `warning:`, show them to the coach and go on. Each one names a repository that another workspace on this machine also lists (`warning: <owner/name> is also listed by the workspace <path>`): both fleets can take that repository's issues, and each lists the other's branches as unknown. Say so, and leave the configuration to the coach.
 
-When `coach.workspaceRepo` is null, the workspace repository is not known (no readable GitHub `origin` remote). Do not stop. Go on with the overview and say that the skill cannot mark the workspace's own issues. In `dispatch` and `task`, a dispatch into the workspace's own repository cannot be detected, so ask the coach for explicit confirmation first (see `dispatch`).
+When `coach.workspaceRepo` is null, the workspace repository is not known (no readable GitHub `origin` remote). Do not stop. Go on with the overview and say that the skill cannot mark the workspace's own issues.
 
 ## Overview (no arguments)
 
@@ -135,7 +135,7 @@ On exit 1 (the claims database has another schema version), exit 2 or exit 64, s
 
 The coordinator puts each open issue in one class: Now, Next or Later. The class comes from the Iteration field of the repository's GitHub project. An issue whose item is in the current iteration is Now, and one in the first iteration that starts after today is Next. Every other issue is Later: an item in another iteration or with no iteration, an issue that is not in the project, and every issue of a repository with no project. The class is not a ready reason: `ready`, `claim` and `dispatch` ignore it. The overview shows three groups, in this order, instead of the whole `ready` list.
 
-**Now.** Show each entry of `now[]` with `key`, `title`, and "ready" or "not ready". For an entry that is not ready, show the `code` of each entry of its `reasons`. Mark the entries whose repository (the part of `key` before `#`) is `coach.workspaceRepo`, and say that dispatching one needs the coach's explicit choice, because `dispatch` refuses it without `--allow-self`. When `now` is `[]`, say that no issue is Now.
+**Now.** Show each entry of `now[]` with `key`, `title`, and "ready" or "not ready". For an entry that is not ready, show the `code` of each entry of its `reasons`. Mark the entries whose repository (the part of `key` before `#`) is `coach.workspaceRepo`: they are issues of the workspace's own repository. When `now` is `[]`, say that no issue is Now.
 
 **Untriaged.** Show the untriaged issues, from the `untriaged` key of the same output. An issue without the triaged label is never ready, so it is not in the ready list. Show one line per entry: `repo`, `count`, and `onlyReason` (how many of those issues the triaged label alone would make ready). Mark the entry whose `repo` is `coach.workspaceRepo`. When `coach.workspaceRepo` is null, mark none.
 
@@ -298,12 +298,12 @@ Run this only when the coach has named the issue.
 
 First check the links of `<ref>` (see "Linked issues" below). Go on to step 1 only when `<ref>` is in no linked group, or when the coach has chosen for its group.
 
-1. If `<ref>` is in `coach.workspaceRepo`, ask the coach to confirm. Only with a clear yes, add `--allow-self` as the first argument after `dispatch`. Without it, the coordinator refuses. When `coach.workspaceRepo` is null, the workspace repository is unknown: the coordinator cannot read the workspace origin, and it refuses every `dispatch` without `--allow-self`. Tell the coach this. Ask the coach to confirm the dispatch explicitly. Only with a clear yes, add `--allow-self`, whichever repository `<ref>` is in. Without a clear yes, do not dispatch.
+1. If `<ref>` is in `coach.workspaceRepo`, tell the coach that the worker runs in a worktree of the base clone, not in the workspace checkout, and that its change reaches the workspace checkout only after its pull request merges and the checkout pulls.
 2. The prompt. With no prompt from the coach, pass none: the coordinator gives the worker its prompt for one integration branch (see "The worker's prompt" below). A prompt the coach gives is passed as it is. Write it with the Write tool, exactly as the coach gave it, to `${CLAUDE_PROJECT_DIR}/state/prompts/<owner>-<name>-<N>.txt` (the `state/` folder of the workspace is gitignored). When that file exists already, read it first, then overwrite it. Pass its path with `--prompt-file`: the prompt never goes on the Bash line, so it needs no quoting.
 3. For an issue of a linked group, add the flags of the coach's choice (see "Linked issues"): `--also <key>` for each other issue of the group, or `--owners-file <path> --owners-version <n>` and `--group <key>` for each other issue of the group. Write each `<key>` in the `owner/name#N` form.
 4. Run:
 ```
-node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json dispatch [--allow-self] [--prompt-file <path>] [group flags] <ref>
+node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json dispatch [--prompt-file <path>] [group flags] <ref>
 ```
 
 Report from the JSON: `status`, `step`, `claim` and `rollback`. If the command exits 1 and stdout holds no JSON (for example an issue that cannot be read), show stderr and stop. On exit 64 (a bad flag, a prompt file that cannot be read or is empty, an ownership list on more than one line, or a group key that is not known), show stderr and fix the call; nothing was written.
@@ -453,21 +453,20 @@ It prints one line per base clone: `<repo>`, `tag=` the latest release tag, `ahe
 Run this only when the coach has named the repository and the slug (rule 1). A task worker is a worker in the base clone of a managed repository with no issue: maintenance, a query, an investigation, or a triage pass over one repository. It has its own worktree and branch, so the worker can commit, push and open a pull request. The coordinator makes no GitHub write for a task: no label and no assignee. The lease lives only in the workspace's claims database.
 
 1. Check `<slug>`. When the coach gave none, ask for one. Do not make one up. It has lowercase letters, digits and single hyphens, and at most 24 characters. The coordinator allows fewer for a repository with a long short name, and its usage error (exit 64) names the maximum. The slug names the task: one task with the same repository and slug can be active at a time.
-2. The workspace's own repository: apply step 1 of `dispatch`, with `<repo>` in place of the repository of `<ref>`. Only with a clear yes, add `--allow-self` right after `--task`.
+2. The workspace's own repository: apply step 1 of `dispatch`, with `<repo>` in place of the repository of `<ref>`.
 3. The prompt: write a prompt that the coach gives to `${CLAUDE_PROJECT_DIR}/state/prompts/<owner>-<name>@<slug>.txt` and pass it with `--prompt-file`, as in step 2 of `dispatch`. When the coach gives none, pass none: the integration-branch prompt is for an issue only, and a task has no issue. The coordinator appends a rule to every task prompt: the worker must not write to the issue tracker unless the coach approves that one write. With no prompt, the coordinator uses `Task <slug> in <owner/name> (<task id>).` followed by that rule. Tell the coach that the worker will ask before each tracker write, and that the coordinator cannot enforce the rule.
 4. Run:
 ```
-node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json dispatch --task [--allow-self] [--prompt-file <path>] <repo> <slug>
+node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json dispatch --task [--prompt-file <path>] <repo> <slug>
 ```
 
-Report from the JSON: `status` and `key`. `key` is the task id once the coordinator has made it. A refusal made before that (`step` is `self-repo`, `default-branch`, `base-clone`, `task-active` or `task-id`) reports `owner/name@<slug>` in `key` instead. If the command exits 1 and stdout holds no JSON, show stderr and stop.
+Report from the JSON: `status` and `key`. `key` is the task id once the coordinator has made it. A refusal made before that (`step` is `default-branch`, `base-clone`, `task-active` or `task-id`) reports `owner/name@<slug>` in `key` instead. If the command exits 1 and stdout holds no JSON, show stderr and stop.
 
 - `created`: report the task id (`key`), `path` and `shortId`. The coach uses the task id for `wrap`.
 - `noop`: the task is already held with a live session. Nothing was started.
 - `adopted`: a session already existed, and the lease is kept. Exit 0 means the session is live. Exit 1 means the adopted session is not live (`done`, `failed` or `stopped`). Offer to wrap it with `wrap <task id>` (see `wrap`).
 - A refusal or failure: show `step`, `reason`, `claim` and `rollback`.
   - `task-active`: another task with the same repository and slug is active. `reason` names its task id. The coach wraps or releases that task first, or picks another slug.
-  - `self-repo`: the repository is the workspace's own, and `--allow-self` was not given. Go back to step 2.
   - `base-clone` or `default-branch`: show `reason`. The coach fixes the base clone, or runs the overview again so that `sync` learns the default branch.
 - A rolled-back run releases the task lease with no GitHub call. Report `rollback`.
 - A kept lease after a lost session: the coordinator names a follow-up. Report it. For a task, `worktree create <task id>` adopts the session; a second `task` with the same slug would make a new task id. `worktree create` is not part of this skill, so the coach runs it outside the skill. The coach can also wrap the task (see `wrap`) or release it (see "Release").
@@ -488,11 +487,11 @@ Run this only when the coach has named the repository (rule 1) and, for a triage
 Run the script for the form, first with no `--apply`. The dry run prints the prompt and the `dispatch` command, writes no file and dispatches nothing. Show it to the coach.
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-triage.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--allow-self] <owner/name>=<n,n,…>
-node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-release.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--allow-self] <owner/name> <vX.Y.Z> [notes…]
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-triage.mjs" --workspace "${CLAUDE_PROJECT_DIR}" <owner/name>=<n,n,…>
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/dispatch-release.mjs" --workspace "${CLAUDE_PROJECT_DIR}" <owner/name> <vX.Y.Z> [notes…]
 ```
 
-On the coach's yes, run the same command with `--apply`. It writes the prompt to `${CLAUDE_PROJECT_DIR}/state/prompts/<owner>-<name>@triage.txt` (`@release.txt` for a release) and runs `dispatch --task <owner/name> <slug> --prompt-file <file>`. Add `--allow-self` only when the coach says yes for the workspace's own repository (step 2 of `task`). The script prints one line, `<repo>`, `rc=`, the status, `key=`, `shortId=` and `step=`, separated by tabs, and exits 0, 1 or 64. Report it as for `task`, and start the watch after an exit 0 (see "Watch"). Neither script is pre-approved: a rule with a wildcard for the arguments would allow `--apply` too, so each call asks the coach. Do not start another dispatch in the same turn (rule 2).
+On the coach's yes, run the same command with `--apply`. It writes the prompt to `${CLAUDE_PROJECT_DIR}/state/prompts/<owner>-<name>@triage.txt` (`@release.txt` for a release) and runs `dispatch --task <owner/name> <slug> --prompt-file <file>`. The script prints one line, `<repo>`, `rc=`, the status, `key=`, `shortId=` and `step=`, separated by tabs, and exits 0, 1 or 64. Report it as for `task`, and start the watch after an exit 0 (see "Watch"). Neither script is pre-approved: a rule with a wildcard for the arguments would allow `--apply` too, so each call asks the coach. Do not start another dispatch in the same turn (rule 2).
 
 The final pull request of a triage task follows "Merge and wrap" (rule 15), when the worker reports one. When it reports that the retro approved no change, it has no final pull request: wrap the task with `wrap <task id>`.
 

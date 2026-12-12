@@ -416,11 +416,11 @@ test('R111: class --json carries status, class, previous and reason', async (t) 
 
 // ---- dispatch ----
 
-test('R111: dispatch --allow-self --json carries status, step, claim, rollback, reasons, reason, shortId and path', async (t) => {
+test('R111: dispatch --json carries status, step, claim, rollback, reasons, reason, shortId and path', async (t) => {
   // Created: the session started. The skill reads status, shortId and path.
   const ok = await dispatchSandbox({ t });
   ok.ctx.json = true;
-  assert.equal(await dispatchCommand(ok.ctx, ['--allow-self', KEY]), 0, ok.err.join('\n'));
+  assert.equal(await dispatchCommand(ok.ctx, [KEY]), 0, ok.err.join('\n'));
   const created = parse(ok.out, 'dispatch created');
   assertKeys(created, { status: 'string', shortId: 'string', path: 'string' }, 'dispatch created');
   assert.equal(created.status, 'created');
@@ -430,7 +430,7 @@ test('R111: dispatch --allow-self --json carries status, step, claim, rollback, 
   rolled.ctx.json = true;
   fs.rmSync(rolled.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   rolled.ctx.cloneUrlOf = () => fwd(path.join(rolled.root, 'no-such-origin.git'));
-  assert.equal(await dispatchCommand(rolled.ctx, ['--allow-self', KEY]), 1);
+  assert.equal(await dispatchCommand(rolled.ctx, [KEY]), 1);
   const failed = parse(rolled.out, 'dispatch rolled back');
   assertKeys(failed, { status: 'string', step: 'string', claim: 'string', rollback: 'string', reason: 'string' }, 'dispatch rolled back');
   assert.equal(failed.step, 'clone');
@@ -439,7 +439,7 @@ test('R111: dispatch --allow-self --json carries status, step, claim, rollback, 
   // A refused claim: reasons lists the codes.
   const refused = await dispatchSandbox({ t, issues: { 1: { labels: ['triaged', LABEL], assignees: [] } } });
   refused.ctx.json = true;
-  assert.equal(await dispatchCommand(refused.ctx, ['--allow-self', KEY]), 1);
+  assert.equal(await dispatchCommand(refused.ctx, [KEY]), 1);
   const no = parse(refused.out, 'dispatch refused');
   assertKeys(no, { status: 'string', claim: 'string', reasons: 'array' }, 'dispatch refused');
   assert.equal(no.claim, 'refused');
@@ -467,12 +467,6 @@ test('R156: dispatch --task --json carries status, key, shortId and path on succ
   assertKeys(again, { status: 'string', key: 'string', step: 'string', claim: 'null', rollback: 'null', reason: 'string' }, 'dispatch --task task-active');
   assert.equal(again.step, 'task-active');
 
-  const self = await dispatchSandbox({ t });
-  self.ctx.json = true;
-  assert.equal(await dispatchCommand(self.ctx, ['--task', 'example-org/fleet-home', 'fix-x']), 1);
-  const refused = parse(self.out, 'dispatch --task self-repo');
-  assertKeys(refused, { status: 'string', key: 'string', step: 'string', claim: 'null', rollback: 'null', reason: 'string' }, 'dispatch --task self-repo');
-  assert.equal(refused.step, 'self-repo');
 
   // A start that failed and was rolled back carries rollback as a string.
   const rolled = await dispatchSandbox({

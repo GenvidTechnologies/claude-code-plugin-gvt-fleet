@@ -427,17 +427,17 @@ test('R60: when claude --bg fails and the worktree folder exists, dispatch keeps
   assert.doesNotMatch(errText(s), /rolled back/);
 });
 
-test('R61: dispatch refuses an issue in the workspace repository with no gh call and no claude call, and exits 1', async (t) => {
+test('R61: dispatch starts an issue in the workspace repository with no flag (#89)', async (t) => {
   const s = await dispatchSandbox({ t });
   const code = await dispatchCommand(s.ctx, [SELF_KEY]);
-  assert.equal(code, 1);
-  assert.match(errText(s), /example-org\/fleet-home#1: self-repo refused: .*--allow-self/);
-  assert.equal(s.gh.calls.length, 0);
-  assert.equal(s.fake.calls.length, 0);
-  assert.deepEqual(await leaseRows(s, SELF_KEY), []);
+  assert.equal(code, 0, errText(s));
+  assert.doesNotMatch(errText(s), /self-repo/);
+  assert.equal(starts(s).length, 1);
+  assert.equal(starts(s)[0].cwd, path.join(s.ws, 'repos', 'example-org', 'fleet-home'));
+  assert.equal((await leaseRows(s, SELF_KEY)).at(-1).state, 'held');
 });
 
-test('R61: dispatch --allow-self dispatches an issue in the workspace repository', async (t) => {
+test('R61: dispatch --allow-self is accepted and has no effect (#89)', async (t) => {
   const s = await dispatchSandbox({ t });
   const code = await dispatchCommand(s.ctx, ['--allow-self', SELF_KEY]);
   assert.equal(code, 0, errText(s));
@@ -446,14 +446,9 @@ test('R61: dispatch --allow-self dispatches an issue in the workspace repository
   assert.equal((await leaseRows(s, SELF_KEY)).at(-1).state, 'held');
 });
 
-test('R61: dispatch refuses when the workspace repository cannot be read, unless --allow-self is given', async (t) => {
+test('R61: dispatch does not need to read the workspace repository (#89)', async (t) => {
   const s = await dispatchSandbox({ t, remote: null });
-  assert.equal(await dispatchCommand(s.ctx, [KEY]), 1);
-  assert.match(errText(s), /acme\/app#1: self-repo refused: cannot read the workspace repository/);
-  assert.equal(s.gh.calls.length, 0);
-  assert.equal(s.fake.calls.length, 0);
-
-  assert.equal(await dispatchCommand(s.ctx, ['--allow-self', KEY]), 0, errText(s));
+  assert.equal(await dispatchCommand(s.ctx, [KEY]), 0, errText(s));
   assert.equal(starts(s).length, 1);
 });
 
@@ -463,9 +458,8 @@ test('R61: the workspace repository is read from an SSH or an HTTPS origin URL',
   await g(s.ws, 'remote', 'set-url', 'origin', 'git@github.com:example-org/fleet-home.git');
   assert.equal(await workspaceRepo(git, s.ws), 'example-org/fleet-home');
   assert.equal(await workspaceRepo(git, path.join(s.ws, 'repos')), null, 'a folder below the workspace root is not the workspace repository');
-  assert.equal(await dispatchCommand(s.ctx, [SELF_KEY]), 1, 'the SSH form refuses');
   await g(s.ws, 'remote', 'set-url', 'origin', 'https://github.com/Example-Org/Fleet-Home.git');
-  assert.equal(await dispatchCommand(s.ctx, [SELF_KEY]), 1, 'the HTTPS form refuses, whatever the case');
+  assert.equal(await workspaceRepo(git, s.ws), 'Example-Org/Fleet-Home');
 
   const table = [
     ['git@github.com:o/n.git', 'o/n'],
@@ -703,19 +697,17 @@ test('R149: dispatch --task numbers after every row of the slug and date, releas
   assert.ok(fs.existsSync(taskPath(s, 3)), 'the leftover folder was not touched');
 });
 
-test('R149: dispatch --task refuses the workspace repository unless --allow-self is given', async (t) => {
+test('R149: dispatch --task starts a task in the workspace repository with no flag, and --allow-self has no effect (#89)', async (t) => {
   const s = await dispatchSandbox({ t });
-  assert.equal(await dispatchCommand(s.ctx, ['--task', SELF_REPO, 'fix-x']), 1);
-  assert.match(errText(s), /self-repo refused: .*--allow-self/);
+  assert.equal(await dispatchCommand(s.ctx, ['--task', SELF_REPO, 'fix-x']), 0, errText(s));
   assert.equal(s.gh.calls.length, 0);
-  assert.equal(s.fake.calls.length, 0);
-  assert.deepEqual(await leaseRows(s, `${SELF_REPO}@fix-x.${TASK_DATE}.1`), []);
-
-  s.err.length = 0;
-  assert.equal(await dispatchCommand(s.ctx, ['--task', '--allow-self', 'fleet-home', 'fix-x']), 0, errText(s));
   assert.equal(starts(s).length, 1);
   assert.equal(starts(s)[0].cwd, path.join(s.ws, 'repos', 'example-org', 'fleet-home'));
   assert.equal((await leaseRows(s, `${SELF_REPO}@fix-x.${TASK_DATE}.1`)).at(-1).state, 'held');
+
+  assert.equal(await dispatchCommand(s.ctx, ['--task', '--allow-self', 'fleet-home', 'fix-y']), 0, errText(s));
+  assert.equal(starts(s).length, 2);
+  assert.equal((await leaseRows(s, `${SELF_REPO}@fix-y.${TASK_DATE}.1`)).at(-1).state, 'held');
 });
 
 test('R149: dispatch --task is refused as task-active while a lease of the same repo and slug is active, and writes nothing', async (t) => {

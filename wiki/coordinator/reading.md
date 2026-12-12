@@ -24,7 +24,7 @@ Validates `config/repos.json` and the branch record beside it.
 - Side effects: the registry write above, the first time a workspace runs it. It reads the config and the branch record, the registry, and the config of each other listed workspace. With `--json` it also reads the `origin` remote of the workspace.
 - Exit codes: 0 when valid, 2 when any entry is invalid, 64 when given an argument.
 
-The `coach` block is `{ "contract": 2, "workspaceRepo": "owner/name" }`. A coach skill runs `check-config --json` first, for three reasons: to confirm that the folder is a gvt-fleet workspace, to compare `contract` with the number the skill was written for, and to learn which repository is the workspace's own. `dispatch` refuses an issue in that repository unless `--allow-self` is given.
+The `coach` block is `{ "contract": 2, "workspaceRepo": "owner/name" }`. A coach skill runs `check-config --json` first, for three reasons: to confirm that the folder is a gvt-fleet workspace, to compare `contract` with the number the skill was written for, and to learn which repository is the workspace's own.
 
 - `contract` is the version number of the `coach` block (`COACH_CONTRACT` in `plugin/cli/lib/dispatch.mjs`). It goes up when a key that a coach skill reads is removed, renamed, or changes type or meaning. Adding a key does not raise it. A coach skill refuses a number it does not know.
 - `workspaceRepo` is the `owner/name` of the workspace's `origin` remote. It is `null` when the value cannot be read: there is no `origin` remote, the workspace is not the top level of a git repository, git returns an error, or the remote URL is not a GitHub URL.

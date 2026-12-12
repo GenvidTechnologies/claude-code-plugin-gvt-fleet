@@ -36,6 +36,7 @@ import {
   setClass,
 } from './classes.mjs';
 import { setRoadBlock } from './road-block.mjs';
+import { workspaceUpdate, workspaceUpdateLine } from './workspace-update.mjs';
 import {
   IterationRefusal,
   endDay,
@@ -972,16 +973,15 @@ const DISPATCH_LISTS = ['--also', '--group'];
 
 /**
  * Split the arguments of `dispatch` into its flags and its positional arguments.
- * Returns {allowSelf, task, rest, values: {flag: value | [values]}} or {error}.
+ * Returns {task, rest, values: {flag: value | [values]}} or {error}. `--allow-self` is accepted and has no effect (#89).
  */
 export function parseDispatchArgs(args) {
   const values = { '--also': [], '--group': [] };
   const rest = [];
-  let allowSelf = false;
   let task = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a === '--allow-self') allowSelf = true;
+    if (a === '--allow-self') continue; // no effect since #89; accepted for one release
     else if (a === '--task') task = true;
     else if (DISPATCH_VALUE_FLAGS.includes(a)) {
       if (i + 1 >= args.length) return { error: `${a} needs a value` };
@@ -990,7 +990,7 @@ export function parseDispatchArgs(args) {
       else if (values[a] !== undefined) return { error: `${a} is given twice` };
       else values[a] = v;
     } else if (a.startsWith('-')) {
-      return { error: `${JSON.stringify(a)} starts with -; the flags are --allow-self, --task, ${DISPATCH_VALUE_FLAGS.join(', ')}, and a prompt must not start with -` };
+      return { error: `${JSON.stringify(a)} starts with -; the flags are --task, ${DISPATCH_VALUE_FLAGS.join(', ')}, and a prompt must not start with -` };
     } else rest.push(a);
   }
   const has = (f) => (DISPATCH_LISTS.includes(f) ? values[f].length > 0 : values[f] !== undefined);
@@ -1002,7 +1002,7 @@ export function parseDispatchArgs(args) {
   if (has('--owners-version') && !/^[1-9][0-9]*$/.test(values['--owners-version'])) return { error: `--owners-version ${JSON.stringify(values['--owners-version'])} is not a positive whole number` };
   if (task ? rest.length < 2 || rest.length > 3 : rest.length < 1 || rest.length > 2) return { error: 'usage' };
   if (has('--prompt-file') && rest.length === (task ? 3 : 2)) return { error: 'give the prompt as an argument or with --prompt-file, not both' };
-  return { allowSelf, task, rest, values };
+  return { task, rest, values };
 }
 
 /** The text of a file named on the command line, without a byte order mark, or {error}. */
@@ -1021,11 +1021,11 @@ function readArgFile(flag, file) {
 export async function dispatchCommand(ctx, args) {
   const parsed = parseDispatchArgs(args);
   if (parsed.error) {
-    const usage = 'usage: gvt-fleet dispatch [--allow-self] [--also <ref>]... [--owners-file <path> --owners-version <n> --group <ref>...] <ref> [prompt | --prompt-file <path>]\n       gvt-fleet dispatch --task [--allow-self] <repo> <slug> [prompt | --prompt-file <path>]';
+    const usage = 'usage: gvt-fleet dispatch [--also <ref>]... [--owners-file <path> --owners-version <n> --group <ref>...] <ref> [prompt | --prompt-file <path>]\n       gvt-fleet dispatch --task <repo> <slug> [prompt | --prompt-file <path>]';
     ctx.err(parsed.error === 'usage' ? usage : `gvt-fleet dispatch: ${parsed.error}`);
     return EXIT_USAGE;
   }
-  const { allowSelf, task, rest, values } = parsed;
+  const { task, rest, values } = parsed;
   let prompt = rest[task ? 2 : 1];
   if (values['--prompt-file'] !== undefined) {
     const r = readArgFile('--prompt-file', values['--prompt-file']);
@@ -1063,7 +1063,6 @@ export async function dispatchCommand(ctx, args) {
         defaultBranch: defaultBranchOf(config, cache, entry.repo),
         cloneUrl: ctx.cloneUrlOf?.(entry.repo),
         prompt,
-        allowSelf,
         ...(await createInputs(ctx, { clock, workspace })),
       });
       return reportDispatch(ctx, r);
@@ -1097,7 +1096,6 @@ export async function dispatchCommand(ctx, args) {
       prompt,
       also,
       owners,
-      allowSelf,
       extract,
       branchRecord: { repos: record.repos, remoteHeads: cache.remoteHeads() },
       ...(await createInputs(ctx, { clock, workspace })),
@@ -1159,6 +1157,8 @@ function reportWrap(ctx, r) {
   for (const n of r.notes ?? []) ctx.err(`${r.key}: ${n}`);
   if (r.branchRecord?.warning) ctx.err(`${r.key}: ${r.branchRecord.warning}`);
   if (r.branchRecord?.recorded || r.branchRecord?.dropped) ctx.err(`${r.key}: config/branches.json changed; commit it`);
+  const updateLine = workspaceUpdateLine(r.workspaceUpdate);
+  if (updateLine) ctx.err(`${r.key}: ${updateLine}`);
   const steps = Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ');
   printResult(ctx, r, `${r.key}: ${r.status}${r.nothing ? ' (nothing to do)' : ''} (${steps})${r.hint && ok ? ` ${r.hint}` : ''}`);
   return ok ? 0 : EXIT_RUNTIME;
@@ -1169,11 +1169,14 @@ export async function wrapCommand(ctx, args) {
     ctx.err('usage: gvt-fleet wrap <ref>');
     return EXIT_USAGE;
   }
-  return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, reposDir }) => {
+  return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, reposDir, workspace }) => {
     const ref = parseWorkerRef(args[0], config);
     const { wrapIssue, wrapTask } = await import('./wrap.mjs');
     const common = { claims, cache, config, clock, key: ref.key, reposDir, defaultBranch: defaultBranchOf(config, cache, ref.repo), stateDir: ctx.stateDir };
-    if (ref.kind === 'task') return reportWrap(ctx, await wrapTask(deps, { ...common, closingPrs: [] }));
+    // After a wrap, say whether the merge landed in the workspace's own repository and the workspace checkout needs a pull (#89).
+    const withUpdate = async (r) =>
+      r.status === 'wrapped' ? { ...r, workspaceUpdate: await workspaceUpdate(deps.git, { workspace, repo: ref.repo, defaultBranch: common.defaultBranch }) } : r;
+    if (ref.kind === 'task') return reportWrap(ctx, await withUpdate(await wrapTask(deps, { ...common, closingPrs: [] })));
     const branchRecord = { recordFile: recordFileOf(ctx), lockFile: path.join(ctx.stateDir, 'branches.lock'), config, cache, clock };
     const { readIssueRefs } = await import('./nothing-to-lose.mjs');
     const r = await wrapIssue(deps, {
@@ -1183,7 +1186,7 @@ export async function wrapCommand(ctx, args) {
       readIssueRefs: () => readIssueRefs(deps.gh, ref.repo, ref.number),
       branchRecord,
     });
-    return reportWrap(ctx, r);
+    return reportWrap(ctx, await withUpdate(r));
   });
 }
 

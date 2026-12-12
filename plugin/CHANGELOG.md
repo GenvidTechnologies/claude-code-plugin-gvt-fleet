@@ -7,6 +7,18 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`dispatch` no longer refuses the workspace's own repository.** The `self-repo` pre-check is gone: an issue or a task of the workspace repository is dispatched like any other, because its worker runs in a worktree of the base clone, never in the workspace checkout. `--allow-self` is still accepted and has no effect, so that a caller that passes it does not exit 64; a later release removes it. The coach skill no longer asks for a yes before such a dispatch and no longer passes the flag. `dispatch-triage.mjs`, `dispatch-release.mjs` and `dispatch-groom.mjs` drop their `--allow-self` switch: a stray `--allow-self` before the first argument now takes that argument as its value, and the script exits 64 and dispatches nothing. The groom skill starts a triage task for the workspace's own repository too, instead of triaging it in its own session (#89).
+  - **Consumers:** the contract number does not change. `dispatch` no longer reports the `step` value `self-repo`.
+
+### Added
+
+- **`dispatch` refuses to start a worker when git has no configured identity.** A new pre-check, with the `step` value `git-identity`, runs before the claim. It refuses when no git config file that the worker reads (the system and global config, and the base clone's own config once it exists) sets both `user.name` and `user.email`. An identity that git builds from the account and the host does not count, and neither do `GIT_AUTHOR_*`, `GIT_COMMITTER_*` or `EMAIL`, because the worker does not take its environment from `dispatch`. The message names each missing setting and the `git config --global` command that sets it. `dispatch` writes no git config. The coach skill shows the reason and leaves the setting to the coach (#301).
+  - **Consumers:** the contract number does not change. `dispatch` can report the new `step` value `git-identity`; a skill that does not know it still shows `step` and `reason`.
+- **`wrap` says when the workspace checkout needs a pull.** A `wrapped` result carries `workspaceUpdate`: `null` for a ref outside the workspace repository, else `behind` with the count and the checkout's branch, `current`, or `unknown` with a reason. For a ref in the workspace repository, `wrap` fetches the default branch in the workspace checkout to count, and prints one line for `behind` and `unknown`. The coach skill reads the key after `wrapped`: it offers the pull with the count and the branch, and says nothing when the checkout is up to date (#89).
+  - **Consumers:** the contract number does not change. `workspaceUpdate` is a new key.
+
 ## [0.11.0] - 2026-12-04
 
 ### Changed

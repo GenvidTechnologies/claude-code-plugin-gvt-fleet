@@ -36,9 +36,9 @@ An unknown state counts as live. So an unrecognised state never lets `worktree r
 ## gvt-fleet dispatch
 
 ```
-gvt-fleet dispatch [--allow-self] [--also <ref>]... <ref> [prompt | --prompt-file <path>]
-gvt-fleet dispatch [--allow-self] --owners-file <path> --owners-version <n> --group <ref> [--group <ref>]... <ref> [prompt | --prompt-file <path>]
-gvt-fleet dispatch --task [--allow-self] <repo> <slug> [prompt | --prompt-file <path>]
+gvt-fleet dispatch [--also <ref>]... <ref> [prompt | --prompt-file <path>]
+gvt-fleet dispatch --owners-file <path> --owners-version <n> --group <ref> [--group <ref>]... <ref> [prompt | --prompt-file <path>]
+gvt-fleet dispatch --task <repo> <slug> [prompt | --prompt-file <path>]
 ```
 
 The first form is described here. The second form starts a task worker (see [Task worker](#task-worker)).
@@ -46,12 +46,14 @@ The first form is described here. The second form starts a task worker (see [Tas
 Claims an issue and starts its worktree session in one step. It runs the steps of `claim` and then those of `worktree create`, and adds checks before the claim and a rollback after it. This form needs gvt-dev 4.45.0 or later for the reference grammar (see [The gvt-dev requirement](../coordinator.md#the-gvt-dev-requirement)); the task form does not.
 
 1. Pre-checks. They make no GitHub call and write nothing. Any of them stops the command with exit 1:
-   - The issue is in the workspace repository. The workspace repository is read from the `origin` remote of the workspace. If the remote cannot be read, the command also stops. `--allow-self` skips this check.
    - The default branch of the repository is not known. Run `sync` first.
    - The base clone is dirty or is on another branch.
+   - No git config file that the worker reads sets `user.name` and `user.email` (`step: 'git-identity'`, #301). The files are the system config, the global config and the base clone's own config. When the base clone does not exist yet (`dispatch` clones it after the claim), only the system and global config count. The message names each missing setting and the `git config --global` command that sets it. `dispatch` never writes a git config. An identity that git builds from the account name and the host's domain does not count, because nobody chose that email. Neither does one from `GIT_AUTHOR_*`, `GIT_COMMITTER_*` or `EMAIL`: the worker takes its environment from the background supervisor, not from the shell that runs `dispatch` (see [Passing a secret to workers](#passing-a-secret-to-workers)). The variables that `dispatch` sees do not show what the worker has, and the supervisor's are not visible to `dispatch`.
 2. It claims the issue, as `claim` does. A refused claim prints each reason, as `claim` does, and exits 1.
 3. It runs `worktree create`: it fetches and fast-forwards the base clone, trusts it, and starts a background session named for the issue. It writes nothing to the branch record.
 4. It prints the worktree path, the session short id and the lease expiry. With `--json` it prints the result, including `status`, `step`, `claim` and `rollback`.
+
+An issue of the workspace repository is dispatched like any other: the worker runs in a worktree of the base clone, never in the workspace checkout, and its change reaches that checkout only after its pull request merges and the checkout pulls. `--allow-self` is still accepted and has no effect, so that a caller that passes it does not exit 64; a later release removes it (#89).
 
 The prompt is the first prompt of the session. It is passed to `claude` unchanged. An empty prompt counts as no prompt, so the default is used. A prompt of only spaces (or other whitespace) is passed as given. A prompt argument must not start with `-`: the command exits 64 for it. The global flag parsing takes the exact tokens `--json`, `--help`, `-h`, `--config` and `--state-dir` from anywhere in the arguments, before `dispatch` sees them. A prompt that equals one of these tokens is therefore consumed as a flag. `--config` and `--state-dir` also consume the next token as their value. See [The prompt](#the-prompt) for `--prompt-file`, the default prompt and the linked-group flags.
 
@@ -101,7 +103,7 @@ A linked group adds one sentence at the end of the prompt: as its step 8 for the
 - The coordinator makes the task id `owner/name@<slug>.<YYYYMMDD>.<n>`. The date is the UTC date, so a task started late in the local evening can carry the next day's date. `n` is one more than the highest `n` of any lease with the same repository, slug and date, current or past. It skips a number whose worktree folder or branch already exists.
 - The worktree is `repos/<owner>/<name>/.claude/worktrees/<short>.<slug>.<YYYYMMDD>.<n>`. The branch is `worktree-<short>.<slug>.<YYYYMMDD>.<n>`, and the session has the same name. A task has a branch, so the worker can commit, push and open a pull request.
 - There is no GitHub write: no label and no assignee. There is no claiming step. The lease is written to `state/claims.db` as held.
-- The pre-checks are those of an issue dispatch, and they write nothing. The workspace repository is refused (`step: 'self-repo'`) unless `--allow-self` is given. The default branch must be known. The base clone is checked.
+- The pre-checks are those of an issue dispatch, and they write nothing. The default branch must be known. The base clone is checked. Git must have an identity in its config files (`step: 'git-identity'`).
 - A second task with the same repository and slug while one is active is refused with `step: 'task-active'`. The reason names the active task id. Wrap or release the first task.
 - Start, rollback, keep and adopt follow the rules for an issue. A rollback releases the task lease with no GitHub call. To adopt the session after a confirm failure, run `gvt-fleet worktree create <task id>`. A second `dispatch --task` makes a new task id.
 - A usage error exits 64 before any write: a missing or bad slug, a slug that is too long, an unknown repository, a prompt that starts with `-`, a `--prompt-file` that cannot be read, or a linked-group flag.
@@ -114,7 +116,7 @@ There is no GitHub issue for this task. Do not write to the issue tracker (no ne
 
 With no prompt, the prompt is `Task <slug> in <owner/name> (<task id>).` followed by the rule. The coordinator cannot enforce the rule. The `gh` calls of the worker are outside the CLI, so the rule is only an instruction to the worker.
 
-With `--json`, the result has `status`, `key` (the task id), `shortId` and `path`. On a refusal it also has `step`, `claim`, `rollback` and `reason`, as for an issue. A refusal made before the task id is allocated (`self-repo`, `default-branch`, `base-clone`, `task-active`, and `task-id` for a name that is too long or an id that has no free number) reports `owner/name@<slug>` in `key`. A refusal or failure made after the id is allocated reports the task id.
+With `--json`, the result has `status`, `key` (the task id), `shortId` and `path`. On a refusal it also has `step`, `claim`, `rollback` and `reason`, as for an issue. A refusal made before the task id is allocated (`default-branch`, `base-clone`, `git-identity`, `task-active`, and `task-id` for a name that is too long or an id that has no free number) reports `owner/name@<slug>` in `key`. A refusal or failure made after the id is allocated reports the task id.
 
 ## gvt-fleet status
 

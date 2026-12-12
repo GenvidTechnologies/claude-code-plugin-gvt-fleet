@@ -48,6 +48,38 @@ export async function workspaceRepo(git, workspace) {
   }
 }
 
+const IDENTITY_KEYS = ['user.name', 'user.email'];
+
+/**
+ * The identity keys (user.name, user.email) that no git config file the worker reads sets: the system and global config,
+ * and the base clone's own config when it exists (before the clone, only the system and global config can hold one).
+ * An identity that git would build from the account and the host, or take from GIT_AUTHOR_*, GIT_COMMITTER_* or EMAIL,
+ * does not count: the email is the user's choice, and a worker takes its environment from the background supervisor,
+ * not from this process (#301). It only reads.
+ */
+export async function missingIdentity(git, { base, baseExists, cwd }) {
+  const missing = [];
+  for (const key of IDENTITY_KEYS) {
+    const reads = baseExists ? [{ args: ['config', '--get', key], cwd: base }] : [{ args: ['config', '--system', '--get', key], cwd }, { args: ['config', '--global', '--get', key], cwd }];
+    let found = false;
+    for (const r of reads) {
+      const res = await git.run(r.args, { cwd: r.cwd });
+      if (res.code === 0 && res.stdout.trim() !== '') found = true;
+    }
+    if (!found) missing.push(key);
+  }
+  return missing;
+}
+
+/** The refusal text of the git-identity pre-check, or null when git has a configured identity. */
+async function identityRefusal(git, opts) {
+  const missing = await missingIdentity(git, opts);
+  if (missing.length === 0) return null;
+  const where = opts.baseExists ? 'the system, global or base clone config' : 'the system or global config (the base clone does not exist yet)';
+  const commands = missing.map((k) => `git config --global ${k} "<${k === 'user.name' ? 'your name' : 'your email'}>"`).join(' and ');
+  return `git has no ${missing.join(' and ')} in ${where}, so the worker could not commit; set it with ${commands}`;
+}
+
 /**
  * The first prompt of an issue worker when the caller gives none: one integration branch per worker, a side pull request
  * for each piece of work, a poll of each one, the retro, and a finish turn that opens the one final pull request into main.
@@ -129,7 +161,7 @@ async function startTraces(deps, t) {
  * claim: the status of the claim step ('held', 'noop', 'refused', 'failed'), or null when a pre-check stopped dispatch first.
  * rollback: 'released' | 'failed' (the lease is left `releasing`) | 'kept' (the claim stays on purpose) | 'not-needed' (the claim was not ours) | null.
  * deps: what createWorktree takes ({git, claude, gh, sleep, now, findHolders}).
- * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, also?, owners?, allowSelf?, extract?, branchRecord?}
+ * a: {claims, cache, config, clock, key, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, also?, owners?, extract?, branchRecord?}
  * `also` and `owners` add the sentence of a linked group to the prompt (see composePrompt).
  */
 export async function dispatchIssue(deps, a) {
@@ -139,14 +171,11 @@ export async function dispatchIssue(deps, a) {
   const stop = (step, reason) => ({ status: 'refused', key, step, claim: null, rollback: null, reason });
 
   // Pre-checks: no writes and no GitHub call.
-  if (!a.allowSelf) {
-    const own = await workspaceRepo(deps.git, a.workspace);
-    if (own === null) return stop('self-repo', 'cannot read the workspace repository (the origin remote of the workspace); pass --allow-self to dispatch anyway');
-    if (own.toLowerCase() === repo.toLowerCase()) return stop('self-repo', `${repo} is the workspace repository; pass --allow-self to dispatch it`);
-  }
   if (!a.defaultBranch) return stop('default-branch', 'default branch unknown; run gvt-fleet sync first');
   const pre = await inspectClone({ git: deps.git, reposDir: a.reposDir, repo, defaultBranch: a.defaultBranch });
   if (pre.status === 'skipped') return stop('base-clone', `base clone not usable: ${pre.reason}`);
+  const noIdentity = await identityRefusal(deps.git, { base: path.join(a.reposDir, ...repo.split('/')), baseExists: pre.status !== 'absent', cwd: a.workspace });
+  if (noIdentity) return stop('git-identity', noIdentity);
 
   // A `held` or `claiming` row that exists now is reused by claimIssue, so its result alone cannot say whose claim it is.
   const prior = a.claims.getActiveLease(key);
@@ -204,7 +233,7 @@ async function idTaken(deps, t) {
  * Start a task worker: a lease with no GitHub issue behind it, then the shared start. It makes no GitHub call.
  * Returns the same result object as dispatchIssue. `key` is the task key once the id is allocated, in every result
  * from then on (including a refusal such as "another run took <key>"); a refusal before that carries `owner/name@slug`.
- * a: {claims, cache, config, clock, repo, slug, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?, allowSelf?}
+ * a: {claims, cache, config, clock, repo, slug, reposDir, workspace, defaultBranch, cloneUrl?, trust, prompt?}
  */
 export async function dispatchTask(deps, a) {
   const { repo, slug } = a;
@@ -215,14 +244,11 @@ export async function dispatchTask(deps, a) {
   const stop = (step, reason) => ({ status: 'refused', key: key ?? prefix, step, claim: null, rollback: null, reason });
 
   // Pre-checks: no writes and no GitHub call.
-  if (!a.allowSelf) {
-    const own = await workspaceRepo(deps.git, a.workspace);
-    if (own === null) return stop('self-repo', 'cannot read the workspace repository (the origin remote of the workspace); pass --allow-self to dispatch anyway');
-    if (own.toLowerCase() === repo.toLowerCase()) return stop('self-repo', `${repo} is the workspace repository; pass --allow-self to dispatch it`);
-  }
   if (!a.defaultBranch) return stop('default-branch', 'default branch unknown; run gvt-fleet sync first');
   const pre = await inspectClone({ git: deps.git, reposDir: a.reposDir, repo, defaultBranch: a.defaultBranch });
   if (pre.status === 'skipped') return stop('base-clone', `base clone not usable: ${pre.reason}`);
+  const noIdentity = await identityRefusal(deps.git, { base: path.join(a.reposDir, ...repo.split('/')), baseExists: pre.status !== 'absent', cwd: a.workspace });
+  if (noIdentity) return stop('git-identity', noIdentity);
   const active = a.claims.listLeases({ states: ACTIVE_STATES }).find((l) => {
     const k = parseLeaseKey(l.key);
     return k?.kind === 'task' && k.repo.toLowerCase() === repo.toLowerCase() && k.slug === slug;

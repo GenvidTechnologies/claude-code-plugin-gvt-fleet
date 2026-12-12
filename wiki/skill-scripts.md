@@ -26,7 +26,7 @@ These modules hold the code that more than one script uses.
 
 ### Arguments
 
-`parseArgs` splits `--flag value` pairs from the other words. `--apply` never takes a value. A flag that a script lists as a switch (`--allow-self`, `--partial`) does not either. Any other flag takes the next word as its value, unless that word starts with `--`.
+`parseArgs` splits `--flag value` pairs from the other words. `--apply` never takes a value. A flag that a script lists as a switch (`--partial`) does not either. Any other flag takes the next word as its value, unless that word starts with `--`.
 
 ### How a script finds the workspace
 
@@ -49,23 +49,23 @@ A script that writes to GitHub or starts a worker does it only with `--apply`. W
 ### dispatch-triage.mjs
 
 ```
-node dispatch-triage.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name>=<n,n,...>
+node dispatch-triage.mjs [--workspace <folder>] [--apply] <owner/name>=<n,n,...>
 ```
 
 Starts a triage task worker for one repository and its issue numbers. It refuses more than one argument ("one repository per run") and a number below 1, exit 64. The prompt names the absolute command of the installed CLI for `road-block`.
 
 - Dry run: prints the repository, `dry run: no file written, nothing dispatched`, the prompt and the `dispatch --task` command. It writes no file.
-- With `--apply`: writes the prompt file, then runs `dispatch --task <owner/name> triage --prompt-file <file>`. `--allow-self` goes to `dispatch` only when given, and the skill passes it only with the user's yes: it lets the task start in the workspace repository.
+- With `--apply`: writes the prompt file, then runs `dispatch --task <owner/name> triage --prompt-file <file>`. A task in the workspace repository starts like any other.
 - Evidence: one line, `<repo>  rc=<n>  <status>  key=…  shortId=…  step=…  <reason>`, from the `dispatch` result. `NO JSON` replaces the status when the CLI printed no JSON.
 - Exit codes: 0 dispatched or dry run, 1 the dispatch failed or was refused, or the workspace was not found, 64 usage.
 
 ### dispatch-release.mjs
 
 ```
-node dispatch-release.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name> <vX.Y.Z> [notes ...]
+node dispatch-release.mjs [--workspace <folder>] [--apply] <owner/name> <vX.Y.Z> [notes ...]
 ```
 
-Starts a release task worker. `<vX.Y.Z>` is the last release tag, and the notes say what the default branch holds after it; `release-status.mjs` gives both. Everything after the tag is joined into the notes. A bad repository or tag exits 64 before the workspace is read. The prompt file is `<owner>-<name>@release.txt`; the dry run, `--apply`, `--allow-self`, evidence line and exit codes are those of `dispatch-triage.mjs`.
+Starts a release task worker. `<vX.Y.Z>` is the last release tag, and the notes say what the default branch holds after it; `release-status.mjs` gives both. Everything after the tag is joined into the notes. A bad repository or tag exits 64 before the workspace is read. The prompt file is `<owner>-<name>@release.txt`; the dry run, `--apply`, evidence line and exit codes are those of `dispatch-triage.mjs`.
 
 ### finish-turn.mjs
 
@@ -318,7 +318,7 @@ Moves the open issues of one repository from one project to another, and carries
 #### dispatch-groom.mjs
 
 ```
-node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] [--allow-self] <after-promote|next-only> <owner/name> <slug>
+node dispatch-groom.mjs [--workspace <folder>] [--project owner/N] [--apply] <after-promote|next-only> <owner/name> <slug>
 ```
 
 Starts a grooming task worker for one repository. `<owner/name>` is the repository whose base clone holds the task worktree, and `<slug>` is the task name; the coach gives both. The mode says what the worker grooms:
@@ -329,7 +329,7 @@ Starts a grooming task worker for one repository. `<owner/name>` is the reposito
 It reads `iteration list`, `status` and the project's own item list (the Now items, and for `after-promote` the old Now's items). Without `--project` it covers every project that fits the mode and names the others on stderr as `skipped <project>: <why>`. With `--project` it covers that project and refuses when it does not fit. It refuses (exit 1, `REFUSED: no project fits <mode>`) when no project fits. It never promotes.
 
 - Dry run: prints the prompt and the `dispatch --task` command, writes no file and dispatches nothing.
-- With `--apply`: writes the prompt file, then dispatches. `--allow-self` goes to `dispatch` only when given, and only with the coach's yes.
+- With `--apply`: writes the prompt file, then dispatches.
 - Evidence: the one-line `dispatch` result of `dispatch-triage.mjs`.
 - Exit codes: 0 dispatched or a dry run, 1 a failed read, no project that fits, or the dispatch failed or was refused, 64 usage.
 

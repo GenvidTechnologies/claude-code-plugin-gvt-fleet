@@ -1,11 +1,10 @@
 // Start a release task worker for one plugin repository.
-// Usage: node dispatch-release.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name> <vX.Y.Z> [notes ...]
+// Usage: node dispatch-release.mjs [--workspace <folder>] [--apply] <owner/name> <vX.Y.Z> [notes ...]
 // <vX.Y.Z> is the last release tag; the notes say what main holds after it. Read both with
 // release-status.mjs first. The prompt goes to <workspace>/state/prompts/<owner>-<name>@release.txt and
 // to the worker through `dispatch --task <owner/name> release --prompt-file <file>`.
 // Without --apply it is a dry run: it prints the prompt and the dispatch command, writes no file and
-// dispatches nothing. With --apply it writes the prompt file, then dispatches. --allow-self goes to
-// dispatch only when given, and only with the coach's yes.
+// dispatches nothing. With --apply it writes the prompt file, then dispatches.
 // Exit codes: 0 dispatched (or dry run), 1 the dispatch failed or was refused, 64 usage.
 import {
   isEntry,
@@ -21,7 +20,7 @@ import {
   writePromptFile,
 } from '../../../cli/lib/task-dispatch.mjs';
 
-const USAGE = 'usage: node dispatch-release.mjs [--workspace <folder>] [--apply] [--allow-self] <owner/name> <vX.Y.Z> [notes ...]';
+const USAGE = 'usage: node dispatch-release.mjs [--workspace <folder>] [--apply] <owner/name> <vX.Y.Z> [notes ...]';
 const fwd = (p) => String(p).replace(/\\/g, '/');
 
 /**
@@ -32,7 +31,7 @@ export async function main(argv, deps = {}) {
   const out = deps.out ?? process.stdout;
   const err = deps.err ?? process.stderr;
   const runCli = deps.runCli ?? defaultRunCli;
-  const opts = parseArgs(argv, { switches: ['allow-self'] });
+  const opts = parseArgs(argv);
   const [repo, version, ...rest] = opts._;
   let prompt;
   try {
@@ -54,11 +53,10 @@ export async function main(argv, deps = {}) {
     return 1;
   }
 
-  const allowSelf = opts['allow-self'] === true;
   if (opts.apply !== true) {
     const file = promptFilePath(workspace, repo, 'release');
     out.write(`${repo}\tdry run: no file written, nothing dispatched\n  prompt: ${prompt}\n`);
-    out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug: 'release', file: fwd(file), allowSelf }).slice(1).join(' ')}\n`);
+    out.write(`  command: gvt-fleet ${dispatchTaskArgs({ repo, slug: 'release', file: fwd(file) }).slice(1).join(' ')}\n`);
     return 0;
   }
   let file;
@@ -68,7 +66,7 @@ export async function main(argv, deps = {}) {
     err.write(`${e.message}\n`);
     return 1;
   }
-  return dispatchTask({ runCli, workspace, repo, slug: 'release', file, allowSelf, out, err });
+  return dispatchTask({ runCli, workspace, repo, slug: 'release', file, out, err });
 }
 
 if (isEntry(import.meta.url)) {

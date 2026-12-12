@@ -311,7 +311,7 @@ Report from the JSON: `status`, `step`, `claim` and `rollback`. If the command e
 - `created`: report `path` and `shortId`.
 - `noop`: the issue is already held with a live session. Nothing was started.
 - `adopted`: a session already existed, and the claim is kept. Exit 0 means the session is live. Exit 1 means the adopted session is not live (`done`, `failed` or `stopped`).
-- A refusal carries either `reasons` or a single `reason` (with `step`). Show whichever is present: each entry of `reasons`, or `reason` and `step`.
+- A refusal carries either `reasons` or a single `reason` (with `step`). Show whichever is present: each entry of `reasons`, or `reason` and `step`. For `step` `git-identity`, git has no configured `user.name` or `user.email`: the coach sets each missing setting with the `git config` command that `reason` names, and the skill does not run it.
 - A failed or rolled-back run: report `step`, `reason`, and whether the claim was released (`rollback`).
 - A kept claim: the coordinator names a follow-up. Report it: run `dispatch` again to adopt the session, or run `release`. For an adopted session that is not live, do these steps in order. First run `worktree remove <ref>`; it keeps its safety checks. Then run `release <ref>`, but only when `worktree remove` returned `removed`; otherwise stop and report its result. Add `--discard` to `worktree remove` only when the coach says the work may be dropped.
 - A release that failed during rollback: say that the lease stays in `releasing` and that `release` for the ref must run.
@@ -460,7 +460,7 @@ Run this only when the coach has named the repository and the slug (rule 1). A t
 node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json dispatch --task [--prompt-file <path>] <repo> <slug>
 ```
 
-Report from the JSON: `status` and `key`. `key` is the task id once the coordinator has made it. A refusal made before that (`step` is `default-branch`, `base-clone`, `task-active` or `task-id`) reports `owner/name@<slug>` in `key` instead. If the command exits 1 and stdout holds no JSON, show stderr and stop.
+Report from the JSON: `status` and `key`. `key` is the task id once the coordinator has made it. A refusal made before that (`step` is `default-branch`, `base-clone`, `git-identity`, `task-active` or `task-id`) reports `owner/name@<slug>` in `key` instead. If the command exits 1 and stdout holds no JSON, show stderr and stop.
 
 - `created`: report the task id (`key`), `path` and `shortId`. The coach uses the task id for `wrap`.
 - `noop`: the task is already held with a live session. Nothing was started.
@@ -468,6 +468,7 @@ Report from the JSON: `status` and `key`. `key` is the task id once the coordina
 - A refusal or failure: show `step`, `reason`, `claim` and `rollback`.
   - `task-active`: another task with the same repository and slug is active. `reason` names its task id. The coach wraps or releases that task first, or picks another slug.
   - `base-clone` or `default-branch`: show `reason`. The coach fixes the base clone, or runs the overview again so that `sync` learns the default branch.
+  - `git-identity`: show `reason`. Git has no configured `user.name` or `user.email`, so the worker could not commit. The coach sets each missing setting with the `git config` command that `reason` names. The coordinator never writes it, and neither does this skill. Then run the command again.
 - A rolled-back run releases the task lease with no GitHub call. Report `rollback`.
 - A kept lease after a lost session: the coordinator names a follow-up. Report it. For a task, `worktree create <task id>` adopts the session; a second `task` with the same slug would make a new task id. `worktree create` is not part of this skill, so the coach runs it outside the skill. The coach can also wrap the task (see `wrap`) or release it (see "Release").
 

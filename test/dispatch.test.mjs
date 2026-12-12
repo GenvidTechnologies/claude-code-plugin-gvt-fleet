@@ -868,3 +868,88 @@ test('R155: a held task lease in the repo leaves ready and why for an issue unch
   await seedTask(s, { n: 1 });
   assert.deepEqual(await snapshot(), before);
 });
+
+// ---- the git identity pre-check (#301) ----
+
+/** The git config files that dispatch could write: the sandbox's global file and the base clone's own config. */
+const configFiles = (s) => [s.globalConfig, path.join(s.base, '.git', 'config')].map((f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null));
+
+/** Assert a git-identity refusal that took no claim, made no worktree and started no session. */
+async function assertIdentityRefused(s, code, key, missing) {
+  assert.equal(code, 1, errText(s));
+  assert.equal(s.gh.calls.length, 0);
+  assert.deepEqual(starts(s), []);
+  assert.equal(fs.existsSync(wtPath(s)), false);
+  assert.deepEqual(await leaseRows(s, key), []);
+  const text = errText(s);
+  assert.match(text, /git-identity refused: /);
+  for (const k of missing) assert.ok(text.includes(`git config --global ${k} "<`), text);
+}
+
+test('R247: with no identity in any git config, dispatch and dispatch --task refuse with step git-identity and write nothing, also with the identity variables set (#301)', async (t) => {
+  const s = await dispatchSandbox({ t, identity: {} });
+  const before = configFiles(s);
+  const saved = { GIT_AUTHOR_NAME: process.env.GIT_AUTHOR_NAME, GIT_AUTHOR_EMAIL: process.env.GIT_AUTHOR_EMAIL, EMAIL: process.env.EMAIL };
+  t.after(() => {
+    for (const [k, v] of Object.entries(saved)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+  // A variable that dispatch sees does not count: the worker takes its environment from the background supervisor.
+  Object.assign(process.env, { GIT_AUTHOR_NAME: 'Env Name', GIT_AUTHOR_EMAIL: 'env@example.invalid', EMAIL: 'env@example.invalid' });
+  s.ctx.json = true;
+  await assertIdentityRefused(s, await dispatchCommand(s.ctx, [KEY]), KEY, ['user.name', 'user.email']);
+  const issue = JSON.parse(s.out.at(-1));
+  assert.equal(issue.step, 'git-identity');
+  assert.equal(issue.claim, null);
+  assert.match(issue.reason, /^git has no user\.name and user\.email in the system, global or base clone config/);
+
+  s.out.length = 0;
+  assert.equal(await dispatchCommand(s.ctx, ['--task', 'acme/app', 'fix-x']), 1);
+  const task = JSON.parse(s.out.at(-1));
+  assert.equal(task.step, 'git-identity');
+  assert.equal(task.key, 'acme/app@fix-x');
+  assert.deepEqual(await leaseRows(s, `acme/app@fix-x.${TASK_DATE}.1`), []);
+  assert.deepEqual(starts(s), []);
+  assert.deepEqual(configFiles(s), before, 'dispatch writes no git configuration');
+});
+
+test('R247: dispatch refuses when only user.email or only user.name is set, and names the missing one (#301)', async (t) => {
+  const email = await dispatchSandbox({ t, identity: { email: 'sandbox@example.invalid' } });
+  await assertIdentityRefused(email, await dispatchCommand(email.ctx, [KEY]), KEY, ['user.name']);
+  assert.doesNotMatch(errText(email), /user\.email/);
+
+  const name = await dispatchSandbox({ t, identity: { name: 'Sandbox' } });
+  await assertIdentityRefused(name, await dispatchCommand(name.ctx, ['--task', 'acme/app', 'fix-x']), `acme/app@fix-x.${TASK_DATE}.1`, ['user.email']);
+  assert.doesNotMatch(errText(name), /user\.name/);
+});
+
+test('R247: an identity in the global config or in the base clone config passes, and dispatch writes no git configuration (#301)', async (t) => {
+  const global = await dispatchSandbox({ t });
+  const before = configFiles(global);
+  assert.equal(await dispatchCommand(global.ctx, [KEY]), 0, errText(global));
+  assert.equal(starts(global).length, 1);
+  assert.equal(configFiles(global)[0], before[0], 'the global config is unchanged');
+  assert.doesNotMatch(configFiles(global)[1], /\[user\]/, 'no identity was written to the base clone');
+
+  const local = await dispatchSandbox({ t, identity: {} });
+  await g(local.base, 'config', 'user.name', 'Base Clone');
+  await g(local.base, 'config', 'user.email', 'base@example.invalid');
+  assert.equal(await dispatchCommand(local.ctx, ['--task', 'acme/app', 'fix-x']), 0, errText(local));
+  assert.equal(starts(local).length, 1);
+});
+
+test('R247: before the base clone exists, an identity in the global config passes, and one in no config refuses before the clone (#301)', async (t) => {
+  const ok = await dispatchSandbox({ t });
+  fs.rmSync(ok.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  assert.equal(await dispatchCommand(ok.ctx, [KEY]), 0, errText(ok));
+  assert.equal(starts(ok).length, 1);
+
+  const none = await dispatchSandbox({ t, identity: {} });
+  fs.rmSync(none.base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  assert.equal(await dispatchCommand(none.ctx, [KEY]), 1);
+  assert.match(errText(none), /in the system or global config \(the base clone does not exist yet\)/);
+  assert.equal(fs.existsSync(none.base), false, 'nothing was cloned');
+  assert.deepEqual(await leaseRows(none, KEY), []);
+});

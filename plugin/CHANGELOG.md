@@ -14,6 +14,8 @@ and follows [semantic versioning](https://semver.org/).
 
 ### Added
 
+- **`dispatch` refuses to start a worker when git has no configured identity.** A new pre-check, with the `step` value `git-identity`, runs before the claim. It refuses when no git config file that the worker reads (the system and global config, and the base clone's own config once it exists) sets both `user.name` and `user.email`. An identity that git builds from the account and the host does not count, and neither do `GIT_AUTHOR_*`, `GIT_COMMITTER_*` or `EMAIL`, because the worker does not take its environment from `dispatch`. The message names each missing setting and the `git config --global` command that sets it. `dispatch` writes no git config. The coach skill shows the reason and leaves the setting to the coach (#301).
+  - **Consumers:** the contract number does not change. `dispatch` can report the new `step` value `git-identity`; a skill that does not know it still shows `step` and `reason`.
 - **`wrap` says when the workspace checkout needs a pull.** A `wrapped` result carries `workspaceUpdate`: `null` for a ref outside the workspace repository, else `behind` with the count and the checkout's branch, `current`, or `unknown` with a reason. For a ref in the workspace repository, `wrap` fetches the default branch in the workspace checkout to count, and prints one line for `behind` and `unknown`. The coach skill reads the key after `wrapped`: it offers the pull with the count and the branch, and says nothing when the checkout is up to date (#89).
   - **Consumers:** the contract number does not change. `workspaceUpdate` is a new key.
 

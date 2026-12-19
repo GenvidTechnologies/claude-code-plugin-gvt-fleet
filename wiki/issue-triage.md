@@ -664,6 +664,24 @@ that only the transcripts can show which is exact. Do not pick one. Done in the
 triage of #65, folded into #62: #65 reported line-level additions after the
 version 3 message that #62 says ended the churn.
 
+### Supersede an open issue
+
+A newer issue supersedes an open issue when it reverses what the open issue
+asks for, so that both cannot ship. The newer issue is the canonical one. A
+supersede takes the coach's approval, and runs in this order:
+
+1. Edit the body of the newer issue: say that it supersedes the open issue,
+   and why the two conflict.
+2. Post a comment on the superseded issue that opens with
+   `Superseded by #{canonical} in triage on <date>.`, says where the conflict
+   is, and names each step or acceptance row that is not carried forward.
+3. Close the superseded issue as not planned. Its labels and its road block
+   stay.
+
+Done in the triage of #311: #311 asks that the coach relay no answer to a
+worker, and #49 kept the relay path available. #49 was closed as superseded by
+#311.
+
 ## Dependencies
 
 Express a dependency with a comment on the blocked issue: `Blocked by #<id>`
@@ -733,8 +751,17 @@ When a recipe's set would be empty, omit its --remove-label flag.
 
 {otherTypes} is the set of category labels, written out in full, with the label being added removed.
 
+A triage can pause between the analyst's report and a write, for example
+while it waits for the coach's answer. Before the first write after a pause,
+run `git fetch origin` and compare `origin/main` with the read sha of the
+report, and read each issue's `updatedAt`. Analyse again an issue that changed,
+and read again each file that the analysis cited and that changed on `main`.
+Observed in the triage of #307 to #311: the report was read on 2026-12-12,
+and the writes of #309 to #311 ran on 2026-12-14 and 2026-12-19.
+
 - Set category: `gh issue edit {id} --add-label "{type}" --remove-label "{otherTypes}"`
-- Check a body before any write that posts it (Edit body, Comment, Create split issue): `grep -n -i -E '<pattern>' {tmpfile}`, where `<pattern>` is the `always` pattern of `.github/scripts/leak-guard.sh`. When the write also sets a title (Edit body with a new title, Create split issue), check the title too: `printf '%s\n' "{title}" | grep -n -i -E '<pattern>'`. Any output blocks the write. The leak guard reads only tracked files, so it never sees an issue title or body. Observed in the triage of #40: the body as filed named the private workspace issue and pull request, and the rewrite named them in prose. Observed in the triage of #45: the title as filed named the private workspace repository too, and the new title names the decision record only as the coordinator's. From a worktree-isolated session, read the pattern and run the grep from a script file written with the Write tool, run as `bash <literal path>`. A one-line command that read `.github/scripts/leak-guard.sh` and printed `$?` was refused as "names git in a form too complex to verify". Observed in the triage of #155.
+- Check a body before any write that posts it (Edit body, Comment, Create split issue): `grep -n -i -E '<pattern>' {tmpfile}`, where `<pattern>` is the `always` pattern of `.github/scripts/leak-guard.sh`. When the write also sets a title (Edit body with a new title, Create split issue), check the title too: `printf '%s\n' "{title}" | grep -n -i -E '<pattern>'`. Any output blocks the write. The leak guard reads only tracked files, so it never sees an issue title or body. Observed in the triage of #40: the body as filed named the private workspace issue and pull request, and the rewrite named them in prose. Observed in the triage of #45: the title as filed named the private workspace repository too, and the new title names the decision record only as the coordinator's. From a worktree-isolated session, read the pattern and run the grep from a script file written with the Write tool, run as `bash <literal path>`. A one-line command that read `.github/scripts/leak-guard.sh` and printed `$?` was refused as "names git in a form too complex to verify". Observed in the triage of #155. Then run the private-name scan on the same text, which refuses more names than the `always` pattern: write the body (and the title, when there is one) to files in a new empty folder, run `git init` and `git add .` there, and run `node .github/scripts/private-names.mjs --root <that folder> .` from a checkout of this repository. The scan reads only tracked files, so read its `files scanned` count: it equals the number of files written. Any match blocks the write. A warning that git will replace LF by CRLF does not change the result. Remove the `git init` step when #317 ships a scan of files that git does not track. Done in the triage of #310 and #311, as the workspace's `CLAUDE.md` asks.
+- Read back body: `gh issue view {id} --json body --jq .body`, compared with `{tmpfile}` after removing every CR and the one newline that `--jq` adds at the end, for example `diff <(tr -d '\r' < {tmpfile}) <(gh issue view {id} --json body --jq .body | tr -d '\r' | sed '$d')`. No output means the body matches. Observed in the triage of #307: a diff without `sed '$d'` reported one added empty line, and the bodies were equal.
 - Edit body (language fix / fill missing info): `gh issue edit {id} --body-file {tmpfile}` — the skill writes the approved new body to `{tmpfile}` first
 - Comment: `gh issue comment {id} --body-file {tmpfile}` — the skill writes the comment text to `{tmpfile}` first
 - Flag missing info: `gh issue edit {id} --add-label {needsInfoLabel}` (i.e. `question`; pair with a Comment saying what's missing)

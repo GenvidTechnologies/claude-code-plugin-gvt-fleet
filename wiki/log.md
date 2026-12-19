@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-19
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #307 to #311). Duplicates: a new "Supersede an open issue" section, for a newer issue that reverses an open one (#311 and #49). Mutation recipes: before the first write after a pause, compare `origin/main` with the report's read sha and read each issue's `updatedAt`. "Check a body" also runs the private-name scan on the draft, from a temporary git repository, until #317 ships. A new "Read back body" recipe drops the newline that `--jq` adds. No `raw/` capture drove this run: the source is the triage of #307 to #311.
+
 ## 2026-12-11
 
 * **Update**: `wiki/coordinator/workers.md` and `wiki/coordinator/coach-skill-contract.md` (#301). `dispatch` and `dispatch --task` refuse with `step: 'git-identity'` when no git config file that the worker reads sets `user.name` and `user.email`. The page says which files count, and why an auto-detected identity and the environment do not. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/dispatch.mjs`.

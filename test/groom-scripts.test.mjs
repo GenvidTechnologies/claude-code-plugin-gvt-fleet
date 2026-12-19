@@ -115,6 +115,7 @@ const issue = (repo, number, title, o = {}) => ({
   number,
   title,
   created: '2026-11-20',
+  lastActivity: '2026-11-20',
   labels: ['triaged'],
   parent: null,
   subs: null,
@@ -434,10 +435,40 @@ test('R240: housekeeping prints each check with its count and one line for each 
     ['untriaged', 1],
     ['road block over 40 open issues', 0],
     ['identical titles', 1],
+    ['stale: at least 90 days old, no activity for 60 days (keep, re-scope or close as not planned)', 0],
   ]);
   assert.ok(r.out.startsWith(`${PROJECT}: 5 open issues\n\n## open, labelled duplicate: 1\n- app#1 Add widget\n`), r.out);
   assert.ok(r.out.includes('- app#3 -> #2 Fix crash\n'));
   assert.ok(r.out.includes('- app#1, lib#5\n'));
+});
+
+test('R251: housekeeping takes the stale thresholds from config/repos.json, and an invalid one exits 2', async () => {
+  const old = (n, o = {}) => issue('acme/app', n, `Old ${n}`, { created: '2026-06-01', lastActivity: '2026-09-01', ...o });
+  const { ws } = withDump([old(1), old(2, { lastActivity: '2026-11-30' }), old(3, { created: '2026-11-01', lastActivity: '2026-11-01', roadBlock: null })]);
+  const section = (out) => out.slice(out.indexOf('\n## stale'));
+  const plain = await run(housekeeping, ['--project', PROJECT], { workspace: ws });
+  assert.equal(plain.rc, 0, plain.err);
+  assert.equal(section(plain.out), '\n## stale: at least 90 days old, no activity for 60 days (keep, re-scope or close as not planned): 1\n- app#1 age=186d idle=94d block=Alpha Old 1\n');
+  const file = path.join(ws, 'config', 'repos.json');
+  const config = JSON.parse(fs.readFileSync(file, 'utf8'));
+  fs.writeFileSync(file, JSON.stringify({ ...config, staleIssues: { ageDays: 30, idleDays: 4 } }));
+  const set = await run(housekeeping, ['--project', PROJECT], { workspace: ws });
+  assert.equal(section(set.out), '\n## stale: at least 30 days old, no activity for 4 days (keep, re-scope or close as not planned): 3\n- app#1 age=186d idle=94d block=Alpha Old 1\n- app#3 age=33d idle=33d block=(none) Old 3\n- app#2 age=186d idle=4d block=Alpha Old 2\n');
+  fs.writeFileSync(file, JSON.stringify({ ...config, staleIssues: { ageDays: 0 } }));
+  const bad = await run(housekeeping, ['--project', PROJECT], { workspace: ws });
+  assert.equal(bad.rc, 2);
+  assert.match(bad.err, /staleIssues\.ageDays must be an integer >= 1/);
+});
+
+test('R252: gvt-fleet check-config exits 2 and names a bad staleIssues key', () => {
+  const ws = workspace();
+  const file = path.join(ws, 'config', 'repos.json');
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), staleIssues: { idleDays: -1 } }));
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'plugin', 'cli', 'bin', 'gvt-fleet.mjs'), '--workspace', ws, 'check-config'], {
+    cwd: ws, encoding: 'utf8', timeout: 30000, env: { ...process.env, GVT_FLEET_FAKE_ONLY: '1', CLAUDE_PLUGIN_DATA: tmp() },
+  });
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr + r.stdout, /staleIssues\.idleDays must be an integer >= 1/);
 });
 
 const READY = {

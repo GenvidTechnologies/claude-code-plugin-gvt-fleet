@@ -150,7 +150,25 @@ All of them take `--workspace`, and all but `dispatch-groom.mjs` take `--dir` an
 node dump.mjs [--workspace <folder>] [--dir <work dir>] [--project owner/N]
 ```
 
-Dumps every open issue of every repository of `config/repos.json` that has a `project` key, grouped by project. It reads GitHub and writes nothing there. With `--project` it covers that one project. It writes `<dir>/issues-<owner>-<N>.json` for each project, a list of `{ repo, number, title, created, labels, parent, subs, notInProject, roadBlock, body }`. For each project it prints `== <project>: <n> open issues in <k> repos -> <file>`, a line of counts (not in the project, untriaged, with a parent, umbrellas, and whether the `Road block` field is present), and one line per repository.
+Dumps every open issue of every repository of `config/repos.json` that has a `project` key, grouped by project. It reads GitHub and writes nothing there. With `--project` it covers that one project. It writes `<dir>/issues-<owner>-<N>.json` for each project, a list of `{ repo, number, title, created, lastActivity, labels, parent, subs, notInProject, roadBlock, body }`. `created` and `lastActivity` are days (`YYYY-MM-DD`, UTC). For each project it prints `== <project>: <n> open issues in <k> repos -> <file>`, a line of counts (not in the project, untriaged, with a parent, umbrellas, and whether the `Road block` field is present), and one line per repository.
+
+##### Last activity
+
+`lastActivity` is the day of the newest event on the issue's timeline that counts as activity, or the day the issue was created when none counts. It answers "has anyone worked on or talked about this issue since triage?", so a triage or grooming pass does not refresh it. These events count:
+
+- a comment, except a comment that triage or grooming posts (below);
+- a cross-reference from a pull request: a pull request that names the issue in its title, body or a comment;
+- a pull request linked to the issue by hand (`ConnectedEvent`);
+- a commit that names the issue (`ReferencedEvent`);
+- the issue reopened.
+
+These do not count:
+
+- a label edit, a project-field edit (such as `Road block` or the Iteration), a body or title edit, an assignment, and a sub-issue or parent link. They are not read at all. Triage and grooming make them, and each one moves `updatedAt`, so `updatedAt` cannot stand in for activity;
+- a cross-reference from another issue. A triage link comment ("Blocked by #N") on one issue cross-references the other, and so does a body that triage rewrites;
+- a comment that triage or grooming posts. `dump.mjs` knows it by its text: a comment whose first line starts with `Triage verification note`, a comment that is only a link line (`Blocked by #N`, `Duplicate of #N` or `Depends on #N`, with an optional `owner/name` before the `#`), or one whose first line starts with `Acceptance criteria for this work are pledged on`. These are the texts of the triage contract's recipes and of gvt-dev's triage and plan skills. Any other comment counts, by any author: a triage reason posted in free text cannot be told from a person's comment.
+
+`dump.mjs` reads the last 10 such events with each issue, and reads the 10 before them, by issue, until one counts or the timeline ends. On the two repositories of one project with 564 open issues, on 2026-12-19, 3 issues needed a second read.
 
 Exit codes: 0 written, 1 refused folder, unreadable config or workspace, a GitHub failure, or no repository with a matching `project` key, 64 usage.
 

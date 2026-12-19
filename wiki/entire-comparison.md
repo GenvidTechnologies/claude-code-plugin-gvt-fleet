@@ -163,7 +163,7 @@ The sources disagree in places. The Sessions page says "Sensitive data never lea
 | Unit of review | A trail, which can span repositories, scored by review agents on every push[^docs-trails][^en-forge] | A side pull request, reviewed by the coach and merged by the user |
 | Memory | Facts distilled from sessions with source anchors, checked by `verify`[^brain-readme] | Wiki pages with sources and a staleness date (gvt-wiki); lessons that cite the issue they came from |
 | Agents | Eight built-in agents and a plugin protocol for more[^docs-agents] | Claude Code interactive sessions only |
-| Secrets and private text | Redacted before anything is written to git, "best effort"[^cli-readme][^cli-security] | A leak guard and a private-name scan over tracked files; issue and pull request text checked by hand |
+| Secrets and private text | Redacted before anything is written to git, "best effort"[^cli-readme][^cli-security] | A leak guard and a private-name scan over tracked files; issue and pull request text checked by a scan run by hand on the draft |
 
 ## Session capture: what a session leaves behind
 
@@ -221,7 +221,7 @@ gvt-fleet runs only interactive Claude Code sessions, because it runs on a subsc
 
 Entire redacts detected secrets "before the data is ever written to a git object", with layers that include entropy, known token shapes, credentialed URLs and user-defined rules, and it blanks the injected `CLAUDE.md` and memory notes in the stored copy[^cli-security]. Its docs say "Treat redaction as a safety net rather than a guarantee"[^docs-security].
 
-This repository runs `.github/scripts/leak-guard.sh` and the `R203` private-name scan, `.github/scripts/private-names.mjs`, over tracked files. The scan lists its files with `git ls-files`, so it cannot read text that is not a tracked file. Issue and pull request titles and bodies are public too, and "no check reads" them (`CLAUDE.md`, "Conventions"). The rule is followed by hand, and it has failed: in the triage of #45, the issue's title and body as filed named the private workspace repository (`CLAUDE.md`, same section).
+This repository runs `.github/scripts/leak-guard.sh` and the `R203` private-name scan, `.github/scripts/private-names.mjs`, over tracked files. By default the scan lists its files with `git ls-files`. Its `--files` mode reads named files and folders whether git tracks them or not, so a draft title or body written to a file can be scanned before it is posted (#317). Issue and pull request titles and bodies are public too, and "no check reads" them (`CLAUDE.md`, "Conventions"): the scan of a draft runs only when someone runs it. The rule is followed by hand, and it has failed: in the triage of #45, the issue's title and body as filed named the private workspace repository (`CLAUDE.md`, same section).
 
 ## Principles and trade-offs
 

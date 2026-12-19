@@ -76,3 +76,71 @@ test('R203: the scan exits 2 when it lists no file, so an empty scan is not a pa
   assert.equal(r.code, 2, r.out + r.err);
   assert.match(r.err, /no tracked file/);
 });
+
+function folderWith(t, files) {
+  const dir = makeTempDir(t, 'gvt-fleet-names-files-');
+  for (const [name, content] of Object.entries(files)) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), content, 'utf8');
+  }
+  return dir;
+}
+
+test('R203: --files reports a match in a file that git does not track and exits 1', (t) => {
+  // Built at run time, so that this file itself passes the scan.
+  const org = ['genvid', 'holdings'].join('-');
+  const dir = folderWith(t, { 'body.md': `Fixes nothing\nSee ${org}/app#1\n`, 'title.txt': 'A clean title\n' });
+  const r = scan(['--files', '--root', dir, 'body.md', 'title.txt']);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /^body\.md:2: private org$/m);
+  assert.match(r.out, /2 files scanned, 1 matches/);
+
+  // A folder reads every file under it, and skips its .git folder.
+  const tree = folderWith(t, {
+    'drafts/a.md': 'clean\n',
+    'drafts/sub/b.md': `${org}\n`,
+    'drafts/.git/HEAD': `${org}\n`,
+  });
+  const f = scan(['--files', '--root', tree, 'drafts']);
+  assert.equal(f.code, 1, f.out + f.err);
+  assert.match(f.out, /^drafts\/sub\/b\.md:1: private org$/m);
+  assert.doesNotMatch(f.out, /\.git/);
+  assert.match(f.out, /2 files scanned, 1 matches/);
+});
+
+test('R203: --files passes a file that git does not track and names nothing private', (t) => {
+  const dir = folderWith(t, { 'body.md': 'See example-org/webapp#1 in C:/work/fleet\n' });
+  const r = scan(['--files', '--root', dir, '.']);
+  assert.equal(r.code, 0, r.out + r.err);
+  assert.match(r.out, /1 files scanned, 0 matches/);
+});
+
+test('R203: --files exits 2 on an empty file list, so a scan of nothing is not a pass', (t) => {
+  const r = scan(['--files']);
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.match(r.err, /--files needs at least one file or folder/);
+
+  const empty = folderWith(t, {});
+  fs.mkdirSync(path.join(empty, 'drafts'));
+  const e = scan(['--files', '--root', empty, 'drafts']);
+  assert.equal(e.code, 2, e.out + e.err);
+  assert.match(e.err, /no file under drafts/);
+});
+
+test('R203: --files exits 2 on a named file that does not exist, so a typo in a path is not a pass', (t) => {
+  const dir = folderWith(t, { 'body.md': 'clean\n' });
+  const r = scan(['--files', '--root', dir, 'body.md', 'bodyy.md']);
+  assert.equal(r.code, 2, r.out + r.err);
+  assert.match(r.err, /bodyy\.md: no such file or folder/);
+  assert.equal(r.out, '');
+});
+
+test('R203: --files reads an absolute path outside --root', (t) => {
+  const org = ['genvid', 'holdings'].join('-');
+  const dir = folderWith(t, { 'drafts/body.md': `${org}\n` });
+  const other = folderWith(t, {});
+  const r = scan(['--files', '--root', other, path.join(dir, 'drafts')]);
+  assert.equal(r.code, 1, r.out + r.err);
+  assert.match(r.out, /body\.md:1: private org$/m);
+  assert.match(r.out, /1 files scanned, 1 matches/);
+});

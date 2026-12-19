@@ -50,7 +50,7 @@ The scripts of this skill run the same coordinator. Run each one as `node "${CLA
 | `scripts/chunks.mjs` | Writes `index-<owner>-<N>.md`, one header line per issue, and `chunk-<owner>-<N>-<k>.md` files of about 200 issues each, from the dump. |
 | `scripts/merge.mjs` | Merges the grouping agents' maps into `blocks-<owner>-<N>.json`, only when no open issue is missing and none is extra. |
 | `scripts/show.mjs` | Prints the title, labels, parent, sub-issue count, road block and body of the issues it is given (`<short repo>#<N> …`), from the dump. |
-| `scripts/housekeeping.mjs` | Prints 8 mechanical checks over the dump, one section each, with a line per finding. |
+| `scripts/housekeeping.mjs` | Prints 9 mechanical checks over the dump, one section each, with a line per finding. |
 | `scripts/next-summary.mjs` | Writes `summary-<owner>-<N>.md`: per road block the open and ready counts, the Now issues, the open bugs, and each issue's readiness. Needs `ready.json` in the work dir. |
 | `scripts/standalone-now.mjs` | Writes `standalone-<owner>-<N>.md`: the Now issues with the files they name, then each Standalone issue with its links to Now. Needs `ready.json` in the work dir. |
 | `scripts/next-readback.mjs` | Reads the Now and Next items of a project from the project side, after `iteration list` names them, and writes `readback-<owner>-<N>.json`. |
@@ -141,7 +141,9 @@ A refusal, such as a `--dir` outside `state/`, prints `REFUSED:` on stderr and e
 
 ## Housekeeping, batch 1
 
-`scripts/housekeeping.mjs --project <owner>/<N>` reads the dump and prints 8 checks: open issues labelled `duplicate`, umbrellas with every sub-issue done, a parent named in the text with no parent link, issues not in the project, issues with no road block, untriaged issues, road blocks over 40 open issues, and identical titles. Run `scripts/dump.mjs` again first when a triage changed the project.
+`scripts/housekeeping.mjs --project <owner>/<N>` reads the dump and prints 9 checks: open issues labelled `duplicate`, umbrellas with every sub-issue done, a parent named in the text with no parent link, issues not in the project, issues with no road block, untriaged issues, road blocks over 40 open issues, identical titles, and stale issues. Run `scripts/dump.mjs` again first when a triage changed the project.
+
+A stale issue is open, at least `ageDays` old, and has had no activity for `idleDays`. Its line gives `age=<n>d idle=<n>d block=<road block>`, longest idle first. Activity is the dump's `lastActivity`: a comment, a pull request that names or links the issue, a commit that names it, or a reopen. A label, field or body edit and a comment that triage posts do not count, so a triage pass does not make an issue look active. The thresholds are `staleIssues.ageDays` and `staleIssues.idleDays` in `config/repos.json`, default 90 and 60. The heading prints the ones in use. A check that lists `the dump has no lastActivity` read a dump written before this check: run `scripts/dump.mjs` again. The stale issues are not a batch 1 write: they go to batch 2.
 
 A finding is a reason to read the issue, not a verdict. An umbrella with every sub-issue done can still list an open issue under "Depends on", and two issues with one title in two repositories can be the same change to each repository's own file.
 
@@ -151,11 +153,13 @@ Show the user the list, and ask once, with the exact write for each item. Run th
 
 ## Housekeeping, batch 2
 
-The rest needs a read before a write: issues that may be done or stale, duplicate pairs without a label, blockers that may be cleared, cross-links, and "split from #N" texts whose source is open. A split is usually a scope that its source left out on purpose. Link it as a sub-issue only when its work is part of the source's done-when, and never when it is blocked by its source: the source would then wait on its child, and the child on its source.
+The rest needs a read before a write: issues that may be done or stale (the stale check of `scripts/housekeeping.mjs` among them), duplicate pairs without a label, blockers that may be cleared, cross-links, and "split from #N" texts whose source is open. A split is usually a scope that its source left out on purpose. Link it as a sub-issue only when its work is part of the source's done-when, and never when it is blocked by its source: the source would then wait on its child, and the child on its source.
 
 Start one read-only agent per project. Each returns, per item, a verdict, the evidence (quoted, with the commit or URL) and the exact proposed write. Expect some proposals to turn into "no write".
 
-Ask the user once for the approved writes. Make them with these rules: comment and body text goes to files and is passed with `--body-file`; a body edit is a minimal change, read back and compared byte for byte; no private names in a public repository. Spot-check the readback yourself before you report.
+For each stale issue, read the issue and its last comments, and propose one of three: **keep** it (it still serves its road block; no write), **re-scope** it (an exact body or title edit, or a new road block), or **close it as not planned** (a comment with the reason, then `gh issue close <ref> --reason "not planned"`). Show the stale issues as one table per project: issue, age, idle time, road block, proposal and the reason. A stale issue's proposal is never a write without the user's yes for it.
+
+Ask the user once for the approved writes. Make them with these rules: comment and body text goes to files and is passed with `--body-file`; a body edit is a minimal change, read back and compared byte for byte; a close is read back with `gh issue view <ref> --json state,stateReason`; no private names in a public repository. Spot-check the readback yourself before you report.
 
 ## Triage the untriaged issues
 
@@ -180,6 +184,7 @@ Report, per project:
 
 - the road blocks, with the issue count of each;
 - each finished or stale Now or Next goal;
+- the stale issues, with the proposal for each (keep, re-scope or close as not planned) and what the user chose;
 - every write made, by batch, with its readback;
 - what needs the user: security issues, decisions only the user can make, blocks to split, the next goals to choose.
 

@@ -3,7 +3,7 @@
 
 import { readFile as fsReadFile } from 'node:fs/promises';
 
-const TOP_KEYS = ['version', 'claimAccount', 'leaseMinutes', 'rateReserve', 'fullSyncHours', 'repos'];
+const TOP_KEYS = ['version', 'claimAccount', 'leaseMinutes', 'rateReserve', 'fullSyncHours', 'staleIssues', 'repos'];
 export const LABEL_KEYS = ['triagedLabel', 'inProgressLabel', 'blockedLabel'];
 const ENTRY_KEYS = ['repo', 'enabled', ...LABEL_KEYS, 'defaultBranch', 'project'];
 // A GitHub project, "owner/number" (ADR 0015).
@@ -13,6 +13,15 @@ const REPO_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+$/;
 const ISSUE_REF_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?\/[A-Za-z0-9._-]+#[1-9][0-9]*$/;
 const DISPOSITIONS = ['issue', 'keep', 'remove'];
 const BRANCH_ENTRY_KEYS = ['disposition', 'issue', 'decided', 'by'];
+
+// The thresholds of the groom skill's stale-issue check: an open issue at least ageDays old with no
+// activity for at least idleDays (#316). A workspace sets either one under "staleIssues".
+export const STALE_DEFAULTS = Object.freeze({ ageDays: 90, idleDays: 60 });
+
+/** The stale-issue thresholds of a valid config: its "staleIssues" keys over STALE_DEFAULTS. */
+export function staleThresholds(config) {
+  return { ...STALE_DEFAULTS, ...(config?.staleIssues ?? {}) };
+}
 
 export const BUILT_IN_DEFAULTS = Object.freeze({
   triagedLabel: 'triaged',
@@ -71,6 +80,16 @@ export function validateConfig(obj) {
   if ('claimAccount' in obj && typeof obj.claimAccount !== 'string') add('(config)', 'claimAccount must be a string');
   for (const k of NUMBER_KEYS) {
     if (k in obj && !(Number.isFinite(obj[k]) && obj[k] >= 0)) add('(config)', `${k} must be a non-negative number`);
+  }
+  if ('staleIssues' in obj) {
+    if (!isObject(obj.staleIssues)) {
+      add('(config)', 'staleIssues must be an object');
+    } else {
+      for (const k of Object.keys(obj.staleIssues)) {
+        if (!(k in STALE_DEFAULTS)) add('(config)', `unknown key "staleIssues.${k}"`);
+        else if (!(Number.isInteger(obj.staleIssues[k]) && obj.staleIssues[k] >= 1)) add('(config)', `staleIssues.${k} must be an integer >= 1`);
+      }
+    }
   }
   if (!Array.isArray(obj.repos)) {
     add('(config)', 'repos must be an array');

@@ -150,7 +150,32 @@ All of them take `--workspace`, and all but `dispatch-groom.mjs` take `--dir` an
 node dump.mjs [--workspace <folder>] [--dir <work dir>] [--project owner/N]
 ```
 
-Dumps every open issue of every repository of `config/repos.json` that has a `project` key, grouped by project. It reads GitHub and writes nothing there. With `--project` it covers that one project. It writes `<dir>/issues-<owner>-<N>.json` for each project, a list of `{ repo, number, title, created, labels, parent, subs, notInProject, roadBlock, body }`. For each project it prints `== <project>: <n> open issues in <k> repos -> <file>`, a line of counts (not in the project, untriaged, with a parent, umbrellas, and whether the `Road block` field is present), and one line per repository.
+Dumps every open issue of every repository of `config/repos.json` that has a `project` key, grouped by project. It reads GitHub and writes nothing there. With `--project` it covers that one project. It writes `<dir>/issues-<owner>-<N>.json` for each project, a list of `{ repo, number, title, created, lastActivity, labels, parent, subs, notInProject, roadBlock, body }`. `created` and `lastActivity` are days (`YYYY-MM-DD`, UTC). For each project it prints `== <project>: <n> open issues in <k> repos -> <file>`, a line of counts (not in the project, untriaged, with a parent, umbrellas, and whether the `Road block` field is present), and one line per repository.
+
+##### Last activity
+
+`lastActivity` is the day of the newest event on the issue's timeline that counts as activity, or the day the issue was created when none counts. It answers "has anyone worked on or talked about this issue since triage?", so a triage or grooming pass does not refresh it. These events count:
+
+- a comment, except a comment that triage or grooming posts (below);
+- a cross-reference from a pull request: a pull request that names the issue in its title, body or a comment;
+- a pull request linked to the issue by hand (`ConnectedEvent`);
+- a commit that names the issue (`ReferencedEvent`);
+- the issue reopened.
+
+These do not count:
+
+- a label edit, a project-field edit (such as `Road block` or the Iteration), a body or title edit, an assignment, and a sub-issue or parent link. They are not read at all. Triage and grooming make them, and each one moves `updatedAt`, so `updatedAt` cannot stand in for activity;
+- a cross-reference from another issue. A triage link comment ("Blocked by #N") on one issue cross-references the other, and so does a body that triage rewrites;
+- a comment that triage or grooming posts. `dump.mjs` knows it by its text: a comment whose first line starts with `Triage verification note`, a comment that is only a link line (`Blocked by #N`, `Duplicate of #N` or `Depends on #N`, with an optional `owner/name` before the `#`), or one whose first line starts with `Acceptance criteria for this work are pledged on`. These are the texts of the triage contract's recipes and of gvt-dev's triage and plan skills. Any other comment counts, by any author: a triage reason posted in free text cannot be told from a person's comment.
+
+`dump.mjs` reads the last 10 such events with each issue, and reads the 10 before them, by issue, until one counts or the timeline ends. On the two repositories of one project with 564 open issues, on 2026-12-19, 3 issues needed a second read.
+
+What GitHub gives, read live on 2026-12-19 (#316):
+
+- `timelineItems(last: N, itemTypes: [...])` returns the last N events of those types, oldest first, with `pageInfo { hasPreviousPage startCursor }`. `before: <startCursor>` reads the N events before them.
+- A `CrossReferencedEvent` carries `source { __typename }`, `Issue` or `PullRequest`. That is how `dump.mjs` tells a pull request from an issue.
+- Inferred, not proven: a triage link comment on one issue (`Blocked by #N`) shows on the other issue as a cross-reference from an issue. In the probe, such a cross-reference came 4 minutes after two `Triage verification note` comments on the same issue. This is why a cross-reference from an issue does not count.
+- A full dump of 564 issues took 50 s without the timeline and 63 s and 131 s in two runs with it. The runs were not repeated, so the spread may be the network.
 
 Exit codes: 0 written, 1 refused folder, unreadable config or workspace, a GitHub failure, or no repository with a matching `project` key, 64 usage.
 
@@ -168,7 +193,9 @@ Builds the digest files that the read-only grouping agents read, from the dump. 
 node housekeeping.mjs [--workspace <folder>] [--dir <work dir>] --project owner/N
 ```
 
-Read-only. Prints the mechanical findings from the dump, in a fixed order, as `## <check>: <count>` and one `- <short repo>#<N> <detail> <title>` line per finding. The eight checks: open issues labelled `duplicate`, umbrellas with every sub-issue done, a parent named in the text with no parent link, issues not in the project, issues in the project with no road block, untriaged issues, road blocks over 40 open issues, and identical titles. A finding is a reason to read the issue before any write, not a verdict. Exit codes: 0, 1, 64.
+Read-only. Prints the mechanical findings from the dump, in a fixed order, as `## <check>: <count>` and one `- <short repo>#<N> <detail> <title>` line per finding. The nine checks: open issues labelled `duplicate`, umbrellas with every sub-issue done, a parent named in the text with no parent link, issues not in the project, issues in the project with no road block, untriaged issues, road blocks over 40 open issues, identical titles, and stale issues. A finding is a reason to read the issue before any write, not a verdict.
+
+The stale check lists the open issues at least `ageDays` days old (from `created`) and with no activity for at least `idleDays` days (from `lastActivity`, see [Last activity](#last-activity)), counted in whole UTC days up to today. Its heading is `stale: at least <ageDays> days old, no activity for <idleDays> days (keep, re-scope or close as not planned)`, and each line's detail is `age=<n>d idle=<n>d block=<road block, or (none)>`. The longest idle comes first, then by repository and number. The thresholds are the `staleIssues` key of `config/repos.json` ([configuration](configuration.md#top-level-keys)), default 90 and 60 days, so the script reads that file and exits 2 when it is invalid. A dump with no `lastActivity`, written by an older `dump.mjs`, gives the one line `the dump has no lastActivity: run dump.mjs again`. Exit codes: 0 printed, 1 refused folder or unreadable dump, 2 invalid config, 64 usage.
 
 #### show.mjs
 

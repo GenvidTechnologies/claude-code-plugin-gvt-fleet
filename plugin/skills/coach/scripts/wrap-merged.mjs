@@ -1,5 +1,5 @@
 // Merge a worker's final pull request into the default branch and wrap the worker.
-// Usage: node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]
+// Usage: node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--keep-open] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]
 //   <ref> is an issue ref (owner/name#N) or a task id (owner/name@<slug>.<YYYYMMDD>.<n>), <pr> a pull request number.
 // At most one pair for each repository in one run (rule 15 of the coach skill): a merge into the default
 // branch can deploy, and the next final pull request of that repository then conflicts. Two pairs of one
@@ -17,7 +17,8 @@
 //   5. runs `wrap <ref> --json`, and runs it once more when wrapRerun says so (status half-removed with no
 //      holder, or a claim read that failed with "unexpected end of JSON input"), or when the status is held
 //      with no holder, after a 60 s wait. It prints the wrap status, reason, hint, steps, the holders and
-//      removalAttempts.
+//      removalAttempts. With --keep-open it runs `wrap <ref> --keep-open --json` for every pair, for an issue that stays
+//      open on purpose (decision record 0032); a task id with --keep-open exits 64 before any call.
 // A worker stops at its first failed step with "STOP: <ref>: <reason>" and the next pair still runs. A
 // merged pull request that `gh pr view` then reads with no JSON stops that worker the same way (the wrap
 // does not run for it). Without --apply it is a dry run: steps 1 to 3 read, the verdict is printed once
@@ -40,7 +41,7 @@ import {
   waitForVerdict,
 } from './lib/merge-steps.mjs';
 
-const USAGE = 'usage: node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]';
+const USAGE = 'usage: node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--keep-open] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]';
 const KEY = /^[^/\s#@]+\/[^/\s#@]+[#@]\S+$/;
 const HELD_WAIT_MS = 60_000;
 
@@ -107,14 +108,16 @@ export async function main(argv, deps = {}) {
   const gh = deps.gh ?? defaultGh;
   const git = deps.git ?? defaultGit;
   const clock = deps.clock ?? defaultClock;
-  const opts = parseArgs(argv);
+  const opts = parseArgs(argv, { switches: ['keep-open'] });
+  const keepOpen = opts['keep-open'] === true;
   const words = opts._;
   const waitMin = opts.wait === undefined ? 0 : Number(opts.wait);
   const pairs = [];
   for (let i = 0; i + 1 < words.length; i += 2) pairs.push({ key: words[i], pr: words[i + 1] });
   if (words.length === 0 || words.length % 2 !== 0
     || pairs.some((p) => !KEY.test(p.key) || !/^[1-9]\d*$/.test(p.pr))
-    || !Number.isFinite(waitMin) || waitMin < 0) {
+    || !Number.isFinite(waitMin) || waitMin < 0
+    || (keepOpen && pairs.some((p) => p.key.includes('@')))) {
     err.write(`${USAGE}\n`);
     return 64;
   }
@@ -243,7 +246,7 @@ export async function main(argv, deps = {}) {
       continue;
     }
 
-    const runWrap = () => runCli(['wrap', key, '--json'], { workspace });
+    const runWrap = () => runCli(['wrap', key, ...(keepOpen ? ['--keep-open'] : []), '--json'], { workspace });
     let w = await runWrap();
     const reason = rerunReason(w.json);
     if (reason !== null) {

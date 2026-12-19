@@ -2,7 +2,7 @@ process.env.GVT_FLEET_FAKE_ONLY = '1';
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { decideNothingToLose, readIssueRefs } from '../plugin/cli/lib/nothing-to-lose.mjs';
+import { decideNothingToLose, issueAccepted, readIssueRefs } from '../plugin/cli/lib/nothing-to-lose.mjs';
 import { createFakeGh } from './fakes/fake-gh.mjs';
 import { crossRef, github, serverError } from './helpers/fake-github.mjs';
 
@@ -122,4 +122,40 @@ test('R194: readIssueRefs returns the error of a failed call', async () => {
   });
   const r = await readIssueRefs(gh, 'acme/app', 1);
   assert.match(r.error.message, /HTTP 500/);
+});
+
+// ---- --keep-open: an issue that stays open on purpose (#315, decision record 0032) ----
+
+test('R248: issueAccepted takes a closed issue, and an open one only with keepOpen', () => {
+  assert.equal(issueAccepted({ state: 'closed', prs: [] }), true);
+  assert.equal(issueAccepted({ state: 'closed', prs: [], keepOpen: true }), true);
+  assert.equal(issueAccepted({ state: 'open', prs: [] }), false);
+  assert.equal(issueAccepted({ state: 'open', prs: [], keepOpen: true }), true);
+  assert.equal(issueAccepted({ state: null, prs: [], keepOpen: true }), false);
+  assert.equal(issueAccepted(null), false);
+});
+
+test('R248: with keepOpen, an open issue whose referring pull requests merged and whose branches hold nothing is proven', () => {
+  const r = decideNothingToLose({
+    key: KEY,
+    refs: { state: 'open', prs: [merged(12)], keepOpen: true },
+    branches: [{ branch: 'worktree-app-1', tip: TIP, ownCommits: true, lookup: { prs: [prAt(12, TIP)] } }],
+  });
+  assert.deepEqual(r.problems, []);
+  assert.deepEqual(r.proofs.map((p) => [p.branch, p.pr.number]), [['worktree-app-1', 12]]);
+});
+
+test('R248: with keepOpen, an open pull request that refers to the open issue still refuses', () => {
+  const r = decideNothingToLose({ key: KEY, refs: { state: 'open', prs: [merged(12), { number: 13, state: 'open', mergedAt: null }], keepOpen: true }, branches: [] });
+  assert.deepEqual(r.problems, [`pull request #13 refers to ${KEY} and is open`]);
+});
+
+test('R248: readIssueRefs with keepOpen reads the timeline of an open issue and marks the result', async () => {
+  const hub = github({ issues: { 1: { labels: [], assignees: [] } }, timeline: { 1: [crossRef(12, { mergedAt: MERGED_AT })] } });
+  assert.deepEqual(await readIssueRefs(hub.gh, 'acme/app', 1, { keepOpen: true }), {
+    state: 'open',
+    prs: [{ number: 12, state: 'merged', mergedAt: MERGED_AT }],
+    keepOpen: true,
+  });
+  assert.ok(hub.gh.calls.some((c) => c.key === 'GET repos/acme/app/issues/1/timeline?per_page=100&page=1'));
 });

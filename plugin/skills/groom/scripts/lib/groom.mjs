@@ -247,12 +247,18 @@ export function groomingPrompt({ mode, today, repo, workspace, cliCommand, scrip
 
 /**
  * housekeeping.mjs: the mechanical findings over one project's dump (dump.mjs), for a grooming
- * that has no grouping agents to report them. Each issue is { repo, number, title, labels, parent,
- * subs, notInProject, roadBlock, body }, with subs as "<completed>/<total>" or null.
+ * that has no grouping agents to report them. Each issue is { repo, number, title, created,
+ * lastActivity, labels, parent, subs, notInProject, roadBlock, body }, with subs as
+ * "<completed>/<total>" or null, and the two dates as YYYY-MM-DD.
+ *   maxBlock  the road block size over which a block is listed;
+ *   stale     { ageDays, idleDays, today }: an issue at least ageDays old (from created) and idle for
+ *             at least idleDays (from lastActivity) on the UTC day today is stale. With no today the
+ *             stale check lists nothing. A dump with no lastActivity, written before #316, gives one
+ *             item that says to run dump.mjs again.
  * Returns [{ heading, items }], one entry per check, in a fixed order; items are
  * "<short repo>#<N> <detail>" strings. A finding is a reason to read the issue, not a write.
  */
-export function housekeepingScan(issues, { maxBlock = 40 } = {}) {
+export function housekeepingScan(issues, { maxBlock = 40, stale = {} } = {}) {
   const key = (i) => `${i.repo.split('/')[1]}#${i.number}`;
   const line = (i, detail = '') => `${key(i)}${detail ? ` ${detail}` : ''} ${i.title}`;
   const parentText = /\b(?:sub-issue of|child of)\s+((?:[\w.-]+\/[\w.-]+)?#\d+)/i;
@@ -273,5 +279,20 @@ export function housekeepingScan(issues, { maxBlock = 40 } = {}) {
     { heading: 'untriaged', items: issues.filter((i) => !i.labels.includes('triaged')).map((i) => line(i)) },
     { heading: `road block over ${maxBlock} open issues`, items: [...sizes].filter(([, n]) => n > maxBlock).map(([b, n]) => `${b}: ${n}`) },
     { heading: 'identical titles', items: [...titles.values()].filter((v) => v.length > 1).map((v) => v.join(', ')) },
+    { heading: `stale: at least ${stale.ageDays ?? 90} days old, no activity for ${stale.idleDays ?? 60} days (keep, re-scope or close as not planned)`, items: staleItems(issues, stale, line) },
   ];
+}
+
+const DAY_MS = 86400000;
+const days = (from, to) => Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+
+/** The stale check of housekeepingScan: the stale issues, longest idle first, then by key. */
+function staleItems(issues, { ageDays = 90, idleDays = 60, today } = {}, line) {
+  if (!today) return [];
+  if (issues.some((i) => typeof i.lastActivity !== 'string')) return ['the dump has no lastActivity: run dump.mjs again'];
+  return issues
+    .map((i) => ({ i, age: days(i.created, today), idle: days(i.lastActivity, today) }))
+    .filter((x) => x.age >= ageDays && x.idle >= idleDays)
+    .sort((a, b) => b.idle - a.idle || a.i.repo.localeCompare(b.i.repo) || a.i.number - b.i.number)
+    .map(({ i, age, idle }) => line(i, `age=${age}d idle=${idle}d block=${i.roadBlock ?? '(none)'}`));
 }

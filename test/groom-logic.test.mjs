@@ -9,6 +9,7 @@ import {
   promoteReadme,
   roadBlocksReadme,
 } from '../plugin/skills/groom/scripts/lib/groom.mjs';
+import { STALE_DEFAULTS, staleThresholds, validateConfig } from '../plugin/cli/lib/config.mjs';
 
 const md = (...lines) => lines.join('\n');
 const blocks = [
@@ -166,7 +167,7 @@ test('R238: each housekeeping check finds its own case and only that case', () =
 
 test('R238: a clean dump has every housekeeping check empty, and the checks keep their order', () => {
   const s = housekeepingScan([issue(1), issue(2, { subs: '0/0' })]);
-  assert.equal(s.length, 8);
+  assert.equal(s.length, 9);
   assert.ok(s.every((x) => x.items.length === 0));
   assert.match(s[1].heading, /read the body before closing/);
 });
@@ -175,4 +176,58 @@ test('R238: a road block at exactly the limit is not listed, one issue over it i
   const two = [issue(1), issue(2)];
   assert.deepEqual(items(two, { maxBlock: 2 })[6], []);
   assert.deepEqual(items([...two, issue(3)], { maxBlock: 2 })[6], ['B1 x: 3']);
+});
+
+// ---- the stale check (#316) ----
+
+const TODAY = '2026-12-19';
+const aged = (number, created, lastActivity, over = {}) => issue(number, { created, lastActivity, ...over });
+const stale = (issues, o = {}) => housekeepingScan(issues, { stale: { ageDays: 90, idleDays: 60, today: TODAY, ...o } })[8];
+
+test('R251: an old issue with recent activity is not stale, an old idle one is, with its age, idle time and road block', () => {
+  const s = stale([
+    aged(1, '2026-08-01', '2026-12-10'),
+    aged(2, '2026-08-01', '2026-08-01', { roadBlock: null }),
+    aged(3, '2026-09-01', '2026-10-01'),
+  ]);
+  assert.match(s.heading, /^stale: at least 90 days old, no activity for 60 days/);
+  assert.deepEqual(s.items, ['r#2 age=140d idle=140d block=(none) t2', 'r#3 age=109d idle=79d block=B1 x t3']);
+});
+
+test('R251: an old issue whose only change since is a triage label edit or a triage comment is stale', () => {
+  // The dump leaves lastActivity at the creation day for both (R250 pins that read); the scan reads only lastActivity.
+  const labelled = aged(1, '2026-07-01', '2026-07-01', { labels: ['triaged', 'bug'] });
+  const noted = aged(2, '2026-07-01', '2026-07-01');
+  assert.deepEqual(stale([labelled, noted]).items.map((x) => x.split(' ')[0]), ['r#1', 'r#2']);
+});
+
+test('R251: an issue younger than the age threshold is not stale, however long idle; both bounds are inclusive', () => {
+  assert.deepEqual(stale([aged(1, '2026-09-21', '2026-09-21')]).items, []);
+  assert.deepEqual(stale([aged(1, '2026-09-20', '2026-10-20')]).items, ['r#1 age=90d idle=60d block=B1 x t1']);
+  assert.deepEqual(stale([aged(1, '2026-09-20', '2026-10-21')]).items, []);
+  assert.deepEqual(stale([aged(1, '2026-09-21', '2026-09-21')], { ageDays: 30, idleDays: 30 }).items.length, 1);
+});
+
+test('R251: the stale check lists the longest idle first, and a dump without lastActivity asks for a new dump', () => {
+  const s = stale([aged(1, '2026-01-01', '2026-09-01'), aged(2, '2026-01-01', '2026-06-01')]);
+  assert.deepEqual(s.items.map((x) => x.split(' ')[0]), ['r#2', 'r#1']);
+  assert.deepEqual(stale([issue(1, { created: '2026-01-01' })]).items, ['the dump has no lastActivity: run dump.mjs again']);
+  assert.deepEqual(housekeepingScan([aged(1, '2026-01-01', '2026-01-01')])[8].items, [], 'no today, no finding');
+});
+
+test('R252: staleIssues has defaults, and a workspace sets either threshold', () => {
+  const base = { version: 1, repos: [] };
+  assert.deepEqual(STALE_DEFAULTS, { ageDays: 90, idleDays: 60 });
+  assert.deepEqual(staleThresholds(base), { ageDays: 90, idleDays: 60 });
+  assert.deepEqual(staleThresholds({ ...base, staleIssues: { idleDays: 30 } }), { ageDays: 90, idleDays: 30 });
+  assert.equal(validateConfig({ ...base, staleIssues: { ageDays: 180, idleDays: 30 } }).ok, true);
+  assert.equal(validateConfig({ ...base, staleIssues: {} }).ok, true);
+});
+
+test('R252: check-config refuses a staleIssues that is not an object, an unknown key, and a value that is not an integer >= 1', () => {
+  const msgs = (staleIssues) => validateConfig({ version: 1, repos: [], staleIssues }).errors.map((e) => e.message);
+  assert.deepEqual(msgs(30), ['staleIssues must be an object']);
+  assert.deepEqual(msgs({ days: 30 }), ['unknown key "staleIssues.days"']);
+  assert.deepEqual(msgs({ ageDays: 0, idleDays: 1.5 }), ['staleIssues.ageDays must be an integer >= 1', 'staleIssues.idleDays must be an integer >= 1']);
+  assert.deepEqual(msgs({ ageDays: '90' }), ['staleIssues.ageDays must be an integer >= 1']);
 });

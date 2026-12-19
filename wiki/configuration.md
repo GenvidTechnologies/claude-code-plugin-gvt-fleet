@@ -27,6 +27,7 @@ The file is one JSON object. `version` is required and must be `1`. The loader r
 | `leaseMinutes` | number >= 0 | Length of a claim lease. |
 | `rateReserve` | number >= 0 | GitHub API budget that sync leaves unused: sync stops when the remaining rate-limit points fall below it. Default 0. The budget is the GitHub account's, and every fleet on the account draws from it, so the reserve counts the other fleets' calls too (see [Running two fleets on one machine](coordinator.md#running-two-fleets-on-one-machine)). |
 | `fullSyncHours` | number >= 0 | Hours since a repo's last full sync after which the next sync of that repo is a full sync instead of an incremental one. Default 24. |
+| `staleIssues` | object | The thresholds of the groom skill's stale-issue check (`housekeeping.mjs`, see [Skill scripts](skill-scripts.md#housekeepingmjs)): `ageDays`, the least age of a stale issue, default 90, and `idleDays`, the least time with no activity, default 60. Each is an integer >= 1, and either can be left out. `check-config` refuses another key and any other value. |
 | `repos` | array | Required. One entry per managed repo. |
 
 ### Entry keys in `repos`

@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-19
 
+* **Update**: `wiki/coordinator/worktrees.md` (retro of #315). "An issue that stays open" says that a pull request closed without merge that names the issue, such as an abandoned side pull request, also stops `wrap --keep-open`, as decision record 0032 says under Consequences. No `raw/` capture drove this run: the source is the retro of #315.
 * **Creation**: `wiki/decisions/0032-wrap-an-issue-that-stays-open-on-the-coachs-word.md` (#315). `wrap --keep-open` lets the nothing-to-lose proof accept an open issue. Records 0011 and 0016 list it under "Amended by", and the decisions index lists it. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/nothing-to-lose.mjs`.
 * **Update**: `wiki/coordinator/worktrees.md`, `wiki/coordinator.md` and `wiki/skill-scripts.md` (#315). `wrap` takes `--keep-open`, with a new paragraph "An issue that stays open", the consumer workflow names the flag, and `wrap-merged.mjs` passes the flag to `wrap`. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/commands.mjs` and the script.
 * **Update**: `wiki/coordinator/workers.md` (#315). The default prompt and the group sentence of `--also` say Refs instead of Fixes for an issue that stays open, with the reason in the body, and the worker's last message names that issue. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/dispatch.mjs`.

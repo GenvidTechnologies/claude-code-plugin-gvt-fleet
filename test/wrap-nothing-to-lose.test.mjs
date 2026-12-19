@@ -244,3 +244,75 @@ test('R205: worktree remove --require-merged still takes a merged pull request a
   assert.equal(s.fake.calls.filter((c) => c.op === 'rm').length, 1);
   assert.equal(s.claims.getLease('L1').state, 'held');
 });
+
+// ---- #315: wrap --keep-open, an issue that stays open on purpose (decision record 0032) ----
+
+const keepOpenArgs = (s) => ({ readIssueRefs: () => readIssueRefs(s.deps.gh, 'acme/app', 1, { keepOpen: true }), keepOpen: true });
+const KEEP_OPEN_HINT = 'When acme/app#1 stays open on purpose and its work is merged, run gvt-fleet wrap acme/app#1 --keep-open';
+
+function configFileFor(t, s) {
+  const dir = fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()), 'gvt-fleet-keep-open-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+  const configFile = path.join(dir, 'repos.json');
+  fs.writeFileSync(configFile, JSON.stringify({ ...CONFIG, repos: [{ repo: 'acme/app', defaultBranch: 'main' }] }), 'utf8');
+  return configFile;
+}
+
+test('R249: wrap --keep-open wraps an open issue whose merged final pull request at the tip says Refs', async (t) => {
+  const s = await partOfShape(t, { refs: [crossRef(12, { mergedAt: MERGED_AT })] });
+  const r = await runWrap(s, { ...closingRead(s), ...keepOpenArgs(s) });
+  assert.equal(r.status, 'wrapped', `${r.reason}`);
+  assert.deepEqual(r.steps, { proof: 'proven', worktree: 'removed', branch: 'deleted', claim: 'released' });
+  assert.deepEqual(r.proofs.map((p) => [p.branch, p.pr.number]), [[BRANCH, 12]]);
+  assert.ok(keys(s).includes(TIMELINE), 'the timeline of the open issue is read');
+  assert.equal(fs.existsSync(s.wt), false);
+  assert.equal(s.claims.getLease('L1').state, 'released');
+});
+
+test('R249: without --keep-open the same open issue is refused, and the hint names wrap --keep-open', async (t) => {
+  const s = await partOfShape(t, { refs: [crossRef(12, { mergedAt: MERGED_AT })] });
+  const r = await runWrap(s, { ...closingRead(s), ...refsArgs(s) });
+  assert.equal(r.status, 'refused');
+  assert.ok(r.problems.includes('no nothing-to-lose proof: acme/app#1 is open'), r.problems.join('\n'));
+  assert.ok(r.hint.endsWith(`. ${KEEP_OPEN_HINT}`), r.hint);
+  assert.equal(s.claims.getLease('L1').state, 'held');
+});
+
+test('R249: wrap --keep-open still refuses an open issue while a pull request that refers to it is open, and names no --keep-open', async (t) => {
+  const s = await partOfShape(t, { refs: [crossRef(12, { mergedAt: MERGED_AT }), crossRef(13, { state: 'open' })] });
+  const r = await runWrap(s, { ...closingRead(s), ...keepOpenArgs(s) });
+  assert.equal(r.status, 'refused');
+  assert.ok(r.problems.includes('no nothing-to-lose proof: pull request #13 refers to acme/app#1 and is open'), r.problems.join('\n'));
+  assert.ok(!r.hint.includes('--keep-open'), r.hint);
+  assert.equal(fs.existsSync(s.wt), true);
+  assert.equal(s.claims.getLease('L1').state, 'held');
+});
+
+test('R249: the wrap command takes --keep-open, reads the timeline of the open issue and ends wrapped', async (t) => {
+  const s = await partOfShape(t, { refs: [crossRef(12, { mergedAt: MERGED_AT })] });
+  const out = [];
+  const err = [];
+  const code = await wrapCommand(commandCtx(s, { configFile: configFileFor(t, s), out, err }), [KEY, '--keep-open']);
+  assert.equal(code, 0, err.join('\n'));
+  assert.match(out.join('\n'), /wrapped/);
+  assert.ok(keys(s).includes(TIMELINE));
+  assert.equal(s.claims.getLease('L1').state, 'released');
+});
+
+test('R249: the wrap command exits 64 for --keep-open given twice or with a task id, and for another flag', async (t) => {
+  const s = await partOfShape(t);
+  const configFile = configFileFor(t, s);
+  const cases = [
+    [[KEY, '--keep-open', '--keep-open'], /usage: gvt-fleet wrap <ref> \[--keep-open\]/],
+    [['acme/app@slug.20261201.1', '--keep-open'], /--keep-open takes an issue, and a task has no issue/],
+    [[KEY, '--other'], /usage: gvt-fleet wrap <ref> \[--keep-open\]/],
+  ];
+  for (const [args, message] of cases) {
+    const err = [];
+    const code = await wrapCommand(commandCtx(s, { configFile, out: [], err }), args);
+    assert.equal(code, 64, `${JSON.stringify(args)}: ${err.join('\n')}`);
+    assert.match(err.join('\n'), message);
+  }
+  assert.equal(s.claims.getLease('L1').state, 'held');
+  assert.deepEqual(s.hub.gh.writes(), []);
+});

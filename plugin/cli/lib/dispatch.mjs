@@ -96,12 +96,20 @@ export const defaultPrompt = (key) =>
   `7. ${finishTurnBody(`Fixes ${key}`)}`;
 
 /**
+ * The finish-turn rule for an issue that stays open (#315): the final pull request says Refs, not Fixes, so that its merge
+ * does not close the issue, and the worker's last message names the issue, so that the coach runs wrap --keep-open.
+ */
+export const STAYS_OPEN =
+  'For an issue that stays open, because an acceptance criterion is not met and the user or the coach chose to keep the issue open, the body says Refs instead of Fixes before its ref and says why the issue stays open, and your last message names that issue.';
+
+/**
  * The instructions of the finish turn (step 7 of the default prompt, after its number). `fixes` is the closing-keyword
- * text of the final pull request body, for one issue `Fixes <ref>`. It holds no backtick and no line break.
+ * text of the final pull request body, for one issue `Fixes <ref>`. It holds no backtick and no line break. An issue that
+ * stays open gets Refs instead of Fixes (STAYS_OPEN, #315).
  */
 export const finishTurnBody = (fixes) =>
   'The finish turn, when the coach asks for it: merge origin/main into your worktree branch (a merge, not a rebase, because the branch is already on origin), re-check each acceptance criterion of the issue and report it, list the follow-ups, check that every side branch is merged into your worktree branch, check that the retro is done (its side pull request is merged, or the user approved no proposal) and report which of the two applies, or do step 6 first when it is not done, and open the final pull request into main. ' +
-  `Its body says ${fixes} and lists the side pull requests it holds. Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.`;
+  `Its body says ${fixes} and lists the side pull requests it holds. ${STAYS_OPEN} Do not merge the final pull request: the coach merges it, because a merge into main can deploy. End the finish turn with your worktree branch checked out, fast-forwarded to origin, with no uncommitted changes, and at the head of the final pull request, and end your last message with the number of the final pull request.`;
 
 /**
  * The message the coach sends a worker for its finish turn. `refs` lists the issues (`owner/name#N`) that the final pull
@@ -120,7 +128,7 @@ const joinWords = (words) => (words.length <= 1 ? words.join('') : `${words.slic
 
 /** The sentence for one worker that does the work of a linked group: `others` are the keys of the other issues. */
 export const groupSentence = (key, others) =>
-  `You also do the work of ${joinWords(others)}, which triage linked to ${key}, in this worktree and on side branches. The final pull request also says ${joinWords(others.map((k) => `Fixes ${k}`))}.`;
+  `You also do the work of ${joinWords(others)}, which triage linked to ${key}, in this worktree and on side branches. The final pull request also says ${joinWords(others.map((k) => `Fixes ${k}`))}, or Refs instead of Fixes for an issue that stays open.`;
 
 /** The sentence for a worker of a linked group with an ownership list: `keys` are the keys of the whole group. */
 export const ownershipSentence = (keys, version, list) =>

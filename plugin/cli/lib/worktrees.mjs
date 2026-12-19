@@ -15,7 +15,7 @@ import { resolveExe } from './proc.mjs';
 import { workerFile } from './hook-state.mjs';
 import { isLive, matchSessions, pickSession } from './sessions.mjs';
 import { decideProof } from './merge-proof.mjs';
-import { decideNothingToLose } from './nothing-to-lose.mjs';
+import { decideNothingToLose, issueAccepted } from './nothing-to-lose.mjs';
 import { parseLeaseKey, taskNames } from './worker-key.mjs';
 
 export const RM_ATTEMPTS = 5;
@@ -349,7 +349,7 @@ async function hasOwnCommits(git, base, tip, defaultBranch) {
 export async function nothingToLose(deps, t, { readIssueRefs, held = [], defaultBranch, known = [] }) {
   const git = (args, cwd) => deps.git.run(args, { cwd });
   const refs = await readIssueRefs();
-  if (refs?.error || refs?.state !== 'closed') return decideNothingToLose({ key: t.key, refs, branches: [] });
+  if (refs?.error || !issueAccepted(refs)) return decideNothingToLose({ key: t.key, refs, branches: [] });
   const branches = [];
   for (const h of held) {
     const ownCommits = h.ownCommits ?? (await hasOwnCommits(git, t.base, h.tip, defaultBranch));

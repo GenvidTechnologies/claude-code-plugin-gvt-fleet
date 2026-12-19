@@ -5,6 +5,8 @@ import {
   defaultPrompt,
   finishTurnBody,
   finishTurnPrompt,
+  groupSentence,
+  STAYS_OPEN,
 } from '../plugin/cli/lib/dispatch.mjs';
 import { finishTurnBlocker } from '../plugin/skills/coach/scripts/lib/coach-helpers.mjs';
 
@@ -22,6 +24,16 @@ test('R233: the finish-turn prompt for one ref holds finishTurnBody, which defau
 test('R233: the finish-turn prompt for several refs names each ref with Fixes', () => {
   const p = finishTurnPrompt(['acme/app#1', 'acme/app#2', 'acme/lib#3']);
   assert.ok(p.includes('Fixes acme/app#1, Fixes acme/app#2 and Fixes acme/lib#3'));
+});
+
+test('R233: the finish turn says Refs instead of Fixes for an issue that stays open, with the reason, and the last message names it (#315)', () => {
+  const rule = 'For an issue that stays open, because an acceptance criterion is not met and the user or the coach chose to keep the issue open, the body says Refs instead of Fixes before its ref and says why the issue stays open, and your last message names that issue.';
+  assert.equal(STAYS_OPEN, rule);
+  assert.ok(finishTurnBody(`Fixes ${REF}`).includes(`Its body says Fixes ${REF} and lists the side pull requests it holds. ${rule} Do not merge`));
+  assert.ok(defaultPrompt(REF).includes(rule));
+  assert.ok(finishTurnPrompt([REF]).includes(rule));
+  assert.ok(finishTurnPrompt(['acme/app#1', 'acme/app#2']).includes(rule));
+  assert.ok(groupSentence(REF, ['acme/app#2']).endsWith('The final pull request also says Fixes acme/app#2, or Refs instead of Fixes for an issue that stays open.'));
 });
 
 test('R233: retroPr adds the retro sentence, and no retroPr leaves it out', () => {

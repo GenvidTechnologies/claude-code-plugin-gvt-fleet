@@ -29,8 +29,12 @@ import {
 const WRAPPED = 'wrapped';
 const NOT_REQUIRED = 'not-required';
 
-const refusedHint = (key) =>
-  `merge the pull request first, or push the work. To drop it, use gvt-fleet worktree remove ${key} --discard, then gvt-fleet release ${key}`;
+const refusedHint = (key, { problems = [], keepOpen = false } = {}) =>
+  `merge the pull request first, or push the work. To drop it, use gvt-fleet worktree remove ${key} --discard, then gvt-fleet release ${key}` +
+  // An open issue refused the nothing-to-lose proof: name the consent for an issue that stays open on purpose (#315).
+  (!keepOpen && problems.includes(`no nothing-to-lose proof: ${key} is open`)
+    ? `. When ${key} stays open on purpose and its work is merged, run gvt-fleet wrap ${key} --keep-open`
+    : '');
 // The hints after the proof passed name no merge, push or --discard, and ask to close holders only when some were found (#126).
 const againHint = (key, holders) => holdersHint(holders, `run gvt-fleet wrap ${key} again`);
 const passedHint = (key) =>
@@ -81,6 +85,7 @@ async function closingProof(deps, t, closingPrs, readClosingPrs, { defaultBranch
  * args: {claims, cache, config, clock, closingPrs, key, reposDir, defaultBranch, branchRecord?, stateDir?}
  * `closingPrs` ([{number, repo?}]) are the pull requests the cache says close the issue; the caller reads them.
  * `readClosingPrs` (optional, async, `{prs}` or `{error}`) reads them live from GitHub when the cache list is empty and nothing else proved the work.
+ * `keepOpen` (optional) only shapes the hint of a refusal: `readIssueRefs` carries the consent itself (decision record 0032).
  * `readIssueRefs` (optional, async, see readIssueRefs in nothing-to-lose.mjs) turns on the nothing-to-lose proof (workspace #103) when
  * the merge proof refuses: the issue is closed, every pull request of its repository that refers to it is merged, and every
  * branch the worker holds has no commits of its own or its tip at the head of a merged pull request (see safetyCheck).
@@ -166,7 +171,7 @@ export async function wrapWorker(deps, a, policy) {
       steps.proof = NOT_REQUIRED;
       steps.worktree = 'refused';
     }
-    return out('refused', { problems, reason: problems.join('; '), hint: refusedHint(key) });
+    return out('refused', { problems, reason: problems.join('; '), hint: refusedHint(key, { problems, keepOpen: a.keepOpen === true }) });
   };
   const markProven = () => {
     if (steps.proof === 'not-run') steps.proof = proofRequired ? 'proven' : NOT_REQUIRED;

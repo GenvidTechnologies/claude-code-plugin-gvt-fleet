@@ -11,6 +11,7 @@ status: stable
 - **Date:** 2026-11-13
 - **Issue:** workspace #103
 - **Amends:** [0011](0011-prove-the-issues-work-and-wrap-up-in-one-command.md), [0014](0014-judge-nothing-to-lose-by-any-remote-and-read-closing-prs-live.md)
+- **Amended by:** [0032](0032-wrap-an-issue-that-stays-open-on-the-coachs-word.md)
 
 ## Context
 

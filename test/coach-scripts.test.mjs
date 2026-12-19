@@ -739,3 +739,16 @@ test('R235: dispatch-release exits 64 with no call for a missing repository or a
     assert.deepEqual(t.writes, []);
   }
 });
+
+test('R249: wrap-merged --keep-open runs wrap with --keep-open for the issue that stays open (#315)', async () => {
+  const t = wrapRun();
+  assert.equal(await wrapMerged(['--keep-open', 'acme/app#1', '9', '--apply'], t.deps), 0);
+  assert.deepEqual(t.cli.wrapCalls().map((c) => c.args), [['wrap', 'acme/app#1', '--keep-open', '--json']]);
+});
+
+test('R249: wrap-merged --keep-open with a task id exits 64 with no call', async () => {
+  const t = wrapRun({ cfg: { 'acme/app': {} } });
+  assert.equal(await wrapMerged(['--keep-open', 'acme/app@slug.20261201.1', '9', '--apply'], t.deps), 64);
+  assert.deepEqual(t.cli.calls, []);
+  assert.deepEqual(t.gh.calls, []);
+});

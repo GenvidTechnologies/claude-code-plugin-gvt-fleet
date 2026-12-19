@@ -1,6 +1,6 @@
 // The nothing-to-lose proof of `wrap` (workspace #103): the fallback that runs when the merge proof of decideProof refuses.
 // It proves that wrapping the worker loses nothing, not that one pull request carried the work:
-//   1. the issue is closed;
+//   1. the issue is closed, or it is open and the coach said that it stays open (`wrap --keep-open`, decision record 0032);
 //   2. every pull request of the same repository that refers to the issue (a `cross-referenced` event in the issue's
 //      timeline) is merged;
 //   3. every branch the worker holds has no commits of its own, or its tip is the head of a merged pull request.
@@ -21,12 +21,14 @@ const sha7 = (s) => String(s ?? '').slice(0, 7);
  * Two REST calls at least: `GET repos/{repo}/issues/{n}`, then, only when the issue is closed, the timeline
  * (`GET repos/{repo}/issues/{n}/timeline`, 100 events per page, read until a short page).
  * Returns `{ state, prs: [{number, state: 'merged'|'open'|'closed', mergedAt}] }` or `{ error }`. `prs` is `[]` for an open issue.
+ * With `keepOpen` (`wrap --keep-open`, #315), the result also carries `keepOpen: true`, and the timeline of an open issue is read too.
  */
-export async function readIssueRefs(gh, repo, number) {
+export async function readIssueRefs(gh, repo, number, { keepOpen = false } = {}) {
   try {
     const { data: issue } = await gh.rest('GET', `repos/${repo}/issues/${number}`);
     const state = issue?.state ?? null;
-    if (state !== 'closed') return { state, prs: [] };
+    const flag = keepOpen ? { keepOpen: true } : {};
+    if (!issueAccepted({ state, ...flag })) return { state, prs: [], ...flag };
     const prs = new Map();
     for (let page = 1; ; page += 1) {
       if (page > MAX_PAGES) return { error: new Error(`the timeline of ${repo}#${number} has more than ${MAX_PAGES * PAGE} events`) };
@@ -40,11 +42,17 @@ export async function readIssueRefs(gh, repo, number) {
       }
       if (data.length < PAGE) break;
     }
-    return { state, prs: [...prs.values()].sort((a, b) => a.number - b.number) };
+    return { state, prs: [...prs.values()].sort((a, b) => a.number - b.number), ...flag };
   } catch (error) {
     return { error };
   }
 }
+
+/**
+ * Condition 1 of the proof on a readIssueRefs result: the issue is closed, or it is open and the coach passed
+ * `--keep-open` (decision record 0032). Another state, such as an unknown one, never passes.
+ */
+export const issueAccepted = (refs) => refs?.state === 'closed' || (refs?.keepOpen === true && refs?.state === 'open');
 
 /**
  * Decides the nothing-to-lose proof. Facts:
@@ -61,7 +69,7 @@ export function decideNothingToLose({ key, refs, branches = [] }) {
   const proofs = [];
   const proven = new Set();
   if (refs?.error) return { problems: [`cannot read ${key} and the pull requests that refer to it: ${errText(refs.error)}`], proofs, proven };
-  if (refs?.state !== 'closed') return { problems: [`${key} is ${refs?.state ?? 'in an unknown state'}`], proofs, proven };
+  if (!issueAccepted(refs)) return { problems: [`${key} is ${refs?.state ?? 'in an unknown state'}`], proofs, proven };
   for (const p of refs.prs ?? []) {
     if (p.state === 'merged') proofs.push({ branch: null, pr: { number: p.number, state: 'merged', mergedAt: p.mergedAt, headSha: null } });
     else problems.push(`pull request #${p.number} refers to ${key} and is ${p.state === 'open' ? 'open' : 'closed without merge'}`);

@@ -375,7 +375,7 @@ The coach sends the text in each worker's session (`claude attach <session.short
 For the choice of one worker for a group whose worker runs already, the text to send is this, with `<ref>` set to that worker's issue and `<other keys>` to the other issues of the group:
 
 ```
-You also do the work of <other keys>, which triage linked to <ref>, in this worktree and on side branches. The final pull request also says Fixes <other key> for each of them.
+You also do the work of <other keys>, which triage linked to <ref>, in this worktree and on side branches. The final pull request also says Fixes <other key> for each of them, or Refs instead of Fixes for an issue that stays open.
 ```
 
 ### The worker's prompt
@@ -409,7 +409,7 @@ The text names no step of the prompt, so it also fits a worker that runs with a 
 
 The finish turn is the worker's last turn before `wrap`. When the issue is done, the worker runs the retro, and then it stops before the finish turn and waits (step 6 of the prompt). Its last message says whether the retro side pull request merged or the user approved no proposal. When the user says that the issue is done, the skill sends the finish turn (see "Send the finish turn"). The coach can also send it in the worker's session (`claude attach <session.shortId>`).
 
-Step 7 of the prompt says what the worker does in the finish turn: it merges `origin/main` into its worktree branch (a merge, because the branch is already on `origin`), re-checks the acceptance criteria, lists the follow-ups, checks that every side branch is merged and that the retro is done, and opens the final pull request into `main` with the closing keyword. Its last message ends with the number of that pull request, and its list of follow-ups is what "After `wrapped`" reads.
+Step 7 of the prompt says what the worker does in the finish turn: it merges `origin/main` into its worktree branch (a merge, because the branch is already on `origin`), re-checks the acceptance criteria, lists the follow-ups, checks that every side branch is merged and that the retro is done, and opens the final pull request into `main` with the closing keyword. For an issue that stays open, because an acceptance criterion is not met and the user or the coach chose to keep it open, the final pull request says Refs instead of Fixes, and says why; the worker's last message names that issue (#315). Its last message ends with the number of that pull request, and its list of follow-ups is what "After `wrapped`" reads.
 
 The worker does not merge the final pull request, because a merge into `main` can deploy in some repositories. The skill merges it when the user says to wrap the worker (see "Merge and wrap"), then runs `wrap`.
 
@@ -515,8 +515,10 @@ Before the call, also run `status` in the overview form and keep the `detail` of
 Run:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json wrap <ref | task id>
+node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json wrap <ref | task id> [--keep-open]
 ```
+
+An issue can stay open on purpose: an acceptance criterion is not met, and the user or the coach chose to keep it open. The worker's final pull request then says Refs instead of Fixes for it, and its last message names that issue (see "The finish turn"). Its merge closes nothing, so the merge proof and the nothing-to-lose proof refuse the open issue. For such an issue, and only when the user confirms in this conversation that it stays open, add `--keep-open` after the ref: the nothing-to-lose proof then takes the open issue, and its other conditions stay (decision record 0032 of this plugin). When `wrap` refuses an open issue without the flag, its `hint` names `wrap <ref> --keep-open`; do not run it because the hint names it.
 
 Always show `steps` (`proof`, `worktree`, `branch`, `claim`): it tells the coach how far the wrap got. Show `pushedBranch` and `pr` when they are not null, and each entry of `proofs` (`branch`, `pr`). Show each entry of `otherBranches` (`branch`, `tip`) in the report of what is left (see "What is left").
 
@@ -643,8 +645,10 @@ Run this when the user says, in this conversation, to merge a worker's final pul
 2. Run the dry run, with no `--apply`. It writes nothing:
 
 ```
-node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/wrap-merged.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--wait <min>] <ref | task id> <pr> [<ref | task id> <pr> …]
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/wrap-merged.mjs" --workspace "${CLAUDE_PROJECT_DIR}" [--wait <min>] [--keep-open] <ref | task id> <pr> [<ref | task id> <pr> …]
 ```
+
+   `--keep-open` runs `wrap <ref> --keep-open` for every pair, so give it only in a run whose pairs are all issues that stay open, as `wrap` describes. With a task id it exits 64.
 
    For each pair the script prints `== <ref> (PR <repo>#<pr>)` and reads `status --json` for the worktree's `path`. It checks that the pull request is open (or already merged) into the default branch, that its head is the worktree's branch (or `integration/<that branch>`), that the worktree has that branch checked out at the pull request's head commit, and that the worktree has no changes. It lists the worktree's local side branches (see "Local side branches that block `wrap`"). It reads the checks and goes on only when every check passed or was skipped. A dry run ends each pair with `dry run: would squash-merge, then run wrap`, and the output ends with `DONE`.
 3. Show the output. A line `STOP: <ref>: <reason>` means that the script stopped that pair at its first failed step and went on to the next pair. Nothing was merged for it, except when the reason says that the merge happened and `wrap` was not run (the pull request could not be read back): then read the pull request by hand with `gh pr view`. A failed check, no check, or a pending check is a STOP too, and `--wait <min>` makes the script read the checks again every 30 seconds while they are pending. The worktree mismatch is the usual STOP: the worktree is not at the pull request's head, or it has changes. Fix that by hand, with `git -C <worktree path>` (a `status`, a `fetch` and a fast-forward `merge --ff-only`, or a commit or a push by the user), only when the user says to, then run the dry run again. The script writes to no worktree.

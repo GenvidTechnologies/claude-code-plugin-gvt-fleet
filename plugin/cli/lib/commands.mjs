@@ -1165,10 +1165,14 @@ function reportWrap(ctx, r) {
 }
 
 export async function wrapCommand(ctx, args) {
-  if (args.length !== 1 || args[0].startsWith('-')) {
-    ctx.err('usage: gvt-fleet wrap <ref>');
+  // --keep-open: the issue stays open on purpose, so the nothing-to-lose proof accepts it open (#315, decision record 0032).
+  const keepOpen = args.includes('--keep-open');
+  const rest = args.filter((a) => a !== '--keep-open');
+  if (rest.length !== 1 || rest[0].startsWith('-') || args.length - rest.length > 1) {
+    ctx.err('usage: gvt-fleet wrap <ref> [--keep-open]');
     return EXIT_USAGE;
   }
+  args = rest;
   return withWorktrees(ctx, async ({ config, cache, claims, clock, deps, reposDir, workspace }) => {
     const ref = parseWorkerRef(args[0], config);
     const { wrapIssue, wrapTask } = await import('./wrap.mjs');
@@ -1176,6 +1180,10 @@ export async function wrapCommand(ctx, args) {
     // After a wrap, say whether the merge landed in the workspace's own repository and the workspace checkout needs a pull (#89).
     const withUpdate = async (r) =>
       r.status === 'wrapped' ? { ...r, workspaceUpdate: await workspaceUpdate(deps.git, { workspace, repo: ref.repo, defaultBranch: common.defaultBranch }) } : r;
+    if (ref.kind === 'task' && keepOpen) {
+      ctx.err('wrap: --keep-open takes an issue, and a task has no issue');
+      return EXIT_USAGE;
+    }
     if (ref.kind === 'task') return reportWrap(ctx, await withUpdate(await wrapTask(deps, { ...common, closingPrs: [] })));
     const branchRecord = { recordFile: recordFileOf(ctx), lockFile: path.join(ctx.stateDir, 'branches.lock'), config, cache, clock };
     const { readIssueRefs } = await import('./nothing-to-lose.mjs');
@@ -1183,7 +1191,8 @@ export async function wrapCommand(ctx, args) {
       ...common,
       closingPrs: closingPrsOf(cache, ref.key),
       readClosingPrs: () => readClosingPrs(deps.gh, ref.repo, ref.number),
-      readIssueRefs: () => readIssueRefs(deps.gh, ref.repo, ref.number),
+      readIssueRefs: () => readIssueRefs(deps.gh, ref.repo, ref.number, { keepOpen }),
+      keepOpen,
       branchRecord,
     });
     return reportWrap(ctx, await withUpdate(r));

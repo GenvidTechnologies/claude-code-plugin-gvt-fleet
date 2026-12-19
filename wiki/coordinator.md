@@ -149,6 +149,7 @@ The coach's entry point is the skill `/gvt-fleet:coach`, from the `gvt-fleet` pl
 10. When the pull request is merged, run `gvt-fleet wrap <ref>`. It proves the merge, removes the worktree, session and branch, and then releases the claim. The release ends the claim and removes the label and assignee that the claim added. Read `status` and `hint` in the result:
    - If it says `half-removed` or `held`, close the programs it names and run `gvt-fleet wrap <ref>` again.
    - If it refuses because the pull request is not merged, merge it and run the command again.
+   - If it refuses because the issue is open, and the issue stays open on purpose (its final pull request says Refs, not Fixes), run `gvt-fleet wrap <ref> --keep-open` (see [An issue that stays open](coordinator/worktrees.md#gvt-fleet-wrap)).
    - If it refuses because work is not pushed, push the branch. To drop the work, run `gvt-fleet worktree remove <ref> --discard`, then `gvt-fleet release <ref>`.
    - If it says `branch-kept`, the claim is still held. Push or merge the branch, or delete it by hand, then run `wrap` again. When a merged pull request proved the work but no remote-tracking branch contains the tip, the hint names that pull request and says to delete the branch with `git branch -D` (see the [`wrap` reference](coordinator/worktrees.md#gvt-fleet-wrap)).
 11. Commit `config/branches.json` if it changed. `wrap` in step 10 is the command that changes it (through the removal).

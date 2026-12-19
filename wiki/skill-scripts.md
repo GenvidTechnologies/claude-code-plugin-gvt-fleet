@@ -98,7 +98,7 @@ Squash-merges a pull request when its checks passed. It is for a pull request th
 ### wrap-merged.mjs
 
 ```
-node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]
+node wrap-merged.mjs [--workspace <folder>] [--wait <min>] [--keep-open] [--apply] <ref | task id> <pr> [<ref | task id> <pr> ...]
 ```
 
 Merges a worker's final pull request into the default branch and wraps the worker. `<ref>` is an issue reference (`owner/name#N`), and a task id is `owner/name@<slug>.<YYYYMMDD>.<n>`. It takes at most one pair for each repository: a merge into the default branch can deploy, and the next final pull request of that repository then conflicts. Two pairs of one repository exit 64 before any call.
@@ -109,7 +109,7 @@ For each pair, in order, it prints `== <ref> (PR <repo>#<pr>)` and then:
 2. Lists the local side branches of the worktree (from its reflog) against their merged pull requests: `EQUAL` when the branch tip is the merged pull request's head, `DIFFERENT` when it is not, `no merged PR` when there is none. This is read-only, for the coach: `wrap` refuses a worktree whose side branch has commits on no remote branch.
 3. Reads the checks as `merge-when-green.mjs` does. With `--apply`, `--wait <min>` waits for them. In a dry run it reads them once.
 4. With `--apply`, squash-merges at the head commit and reads the pull request back. An already merged pull request skips this step.
-5. Runs `wrap <ref> --json`, and runs it once more when the result says so: `half-removed` with no holder, a claim read that failed with `unexpected end of JSON input`, or `held` with no holder after a 60-second wait.
+5. Runs `wrap <ref> --json`, or `wrap <ref> --keep-open --json` with `--keep-open` (an issue that stays open on purpose, decision record [0032](decisions/0032-wrap-an-issue-that-stays-open-on-the-coachs-word.md); with a task id the script exits 64 before any call), and runs it once more when the result says so: `half-removed` with no holder, a claim read that failed with `unexpected end of JSON input`, or `held` with no holder after a 60-second wait.
 
 A worker that fails a step prints `STOP: <ref>: <reason>` and the next pair still runs. A dry run does steps 1 to 3 and prints `dry run: would squash-merge, then run wrap (pass --apply)`; nothing is merged or wrapped.
 

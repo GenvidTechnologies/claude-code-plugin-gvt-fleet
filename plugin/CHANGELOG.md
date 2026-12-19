@@ -7,6 +7,8 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-19
+
 ### Changed
 
 - **The worker prompt says Refs, not Fixes, for an issue that stays open.** Step 7 of the default prompt, the finish turn that `finish-turn.mjs` prints and the group sentence of `--also` now say that the final pull request says Refs instead of Fixes for an issue that stays open, because an acceptance criterion is not met and the user or the coach chose to keep it open. The body then says why, and the worker's last message names the issue. Before, the merge of the final pull request closed such an issue (#315).

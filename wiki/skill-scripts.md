@@ -170,6 +170,13 @@ These do not count:
 
 `dump.mjs` reads the last 10 such events with each issue, and reads the 10 before them, by issue, until one counts or the timeline ends. On the two repositories of one project with 564 open issues, on 2026-12-19, 3 issues needed a second read.
 
+What GitHub gives, read live on 2026-12-19 (#316):
+
+- `timelineItems(last: N, itemTypes: [...])` returns the last N events of those types, oldest first, with `pageInfo { hasPreviousPage startCursor }`. `before: <startCursor>` reads the N events before them.
+- A `CrossReferencedEvent` carries `source { __typename }`, `Issue` or `PullRequest`. That is how `dump.mjs` tells a pull request from an issue.
+- Inferred, not proven: a triage link comment on one issue (`Blocked by #N`) shows on the other issue as a cross-reference from an issue. In the probe, such a cross-reference came 4 minutes after two `Triage verification note` comments on the same issue. This is why a cross-reference from an issue does not count.
+- A full dump of 564 issues took 50 s without the timeline and 63 s and 131 s in two runs with it. The runs were not repeated, so the spread may be the network.
+
 Exit codes: 0 written, 1 refused folder, unreadable config or workspace, a GitHub failure, or no repository with a matching `project` key, 64 usage.
 
 #### chunks.mjs

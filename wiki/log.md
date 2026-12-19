@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-19
 
+* **Update**: `wiki/coordinator/workers.md` (#315). The default prompt and the group sentence of `--also` say Refs instead of Fixes for an issue that stays open, with the reason in the body, and the worker's last message names that issue. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/dispatch.mjs`.
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #307 to #311). Duplicates: a new "Supersede an open issue" section, for a newer issue that reverses an open one (#311 and #49). Mutation recipes: before the first write after a pause, compare `origin/main` with the report's read sha and read each issue's `updatedAt`. "Check a body" also runs the private-name scan on the draft, from a temporary git repository, until #317 ships. A new "Read back body" recipe drops the newline that `--jq` adds. No `raw/` capture drove this run: the source is the triage of #307 to #311.
 
 ## 2026-12-11

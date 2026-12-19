@@ -76,8 +76,15 @@ const node = (n, title, o = {}) => ({
   labels: { nodes: (o.labels ?? ['triaged']).map((name) => ({ name })) },
   parent: o.parent ?? null,
   subIssuesSummary: o.subs ?? { total: 0, completed: 0 },
+  timelineItems: o.timeline ?? { pageInfo: { hasPreviousPage: false, startCursor: null }, nodes: [] },
   ...(o.body !== undefined ? { body: o.body } : {}),
 });
+
+/** Timeline nodes, in GitHub's shapes (read live on 2026-12-19, #316). */
+const comment = (at, body) => ({ __typename: 'IssueComment', createdAt: at, body });
+const xref = (at, kind) => ({ __typename: 'CrossReferencedEvent', createdAt: at, source: { __typename: kind } });
+const event = (type, at) => ({ __typename: type, createdAt: at });
+const page = (nodes, older = null) => ({ pageInfo: { hasPreviousPage: older !== null, startCursor: older }, nodes });
 
 const OPEN = {
   'acme/app': [node(1, 'Add widget'), node(2, 'Umbrella', { subs: { total: 2, completed: 2 } }), node(3, 'Fix crash', { labels: [], body: 'a\r\nb' })],
@@ -203,6 +210,91 @@ test('R240: dump with a --dir outside <workspace>/state/ is refused before any r
   const inside = await run(dump, ['--dir', path.join(ws, 'state', 'custom')], { workspace: ws, gh: fake.gh });
   assert.equal(inside.rc, 0, inside.err);
   assert.ok(fs.existsSync(path.join(ws, 'state', 'custom', 'issues-example-org-1.json')));
+});
+
+/** A fake with one repository acme/app holding `issues`, and older timeline pages by cursor. */
+function activityFake(issues, older = {}) {
+  const calls = [];
+  const fake = fakeProject({
+    today: DAY,
+    field: 'single',
+    owner: 'org',
+    options: [{ id: 'o1', name: 'Alpha' }],
+    items: issues.map((i) => ({ key: `acme/app#${i.number}`, optionId: 'o1' })),
+    extra: {
+      DumpIssues: (vars) => ({ data: { repository: { issues: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: vars.name === 'app' ? issues : [] } } } }),
+      DumpTimeline: (vars) => {
+        calls.push(vars);
+        return { data: { repository: { issue: { timelineItems: older[vars.before] } } } };
+      },
+    },
+  });
+  return { ...fake, calls };
+}
+
+async function dumpOf(issues, older) {
+  const ws = workspace();
+  const fake = activityFake(issues, older);
+  const r = await run(dump, [], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 0, r.err);
+  const file = JSON.parse(fs.readFileSync(path.join(ws, 'state', `groom-${DAY}`, 'issues-example-org-1.json'), 'utf8'));
+  return { by: (n) => file.find((i) => i.number === n), calls: fake.calls, gh: fake.gh };
+}
+
+test('R250: dump records lastActivity from comments, pull request cross-references, linked pull requests, commits and a reopen', async () => {
+  const { by, gh } = await dumpOf([
+    node(1, 'commented', { timeline: page([comment('2026-11-25T10:00:00Z', 'Still happens on 1.2.')]) }),
+    node(2, 'pull request names it', { timeline: page([xref('2026-11-26T10:00:00Z', 'PullRequest')]) }),
+    node(3, 'linked by hand', { timeline: page([event('ConnectedEvent', '2026-11-27T10:00:00Z')]) }),
+    node(4, 'commit names it', { timeline: page([event('ReferencedEvent', '2026-11-28T10:00:00Z')]) }),
+    node(5, 'reopened', { timeline: page([event('ReopenedEvent', '2026-11-29T10:00:00Z')]) }),
+    node(6, 'newest of several', { timeline: page([comment('2026-11-30T10:00:00Z', 'a'), xref('2026-11-21T10:00:00Z', 'PullRequest')]) }),
+    node(7, 'nothing at all'),
+  ]);
+  assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map((n) => by(n).lastActivity), ['2026-11-25', '2026-11-26', '2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30', '2026-11-20']);
+  assert.equal(by(7).created, '2026-11-20');
+  assert.equal(gh.writes().length, 0, 'dump makes no GitHub write');
+});
+
+test('R250: triage comments and issue cross-references are not activity, so the creation day stays', async () => {
+  const triage = [
+    comment('2026-12-01T10:00:00Z', 'Triage verification note — [refs] cleared — acme/app@abc\n\nDetails.'),
+    comment('2026-12-01T10:01:00Z', 'Blocked by #4'),
+    comment('2026-12-01T10:02:00Z', 'Duplicate of acme/lib#5'),
+    comment('2026-12-01T10:03:00Z', 'Depends on #6.\r\n'),
+    comment('2026-12-01T10:04:00Z', 'Acceptance criteria for this work are pledged on #7.'),
+    xref('2026-12-01T10:05:00Z', 'Issue'),
+  ];
+  const { by } = await dumpOf([
+    node(1, 'triaged only', { timeline: page(triage) }),
+    node(2, 'a person wrote more than the link', { timeline: page([comment('2026-12-02T10:00:00Z', 'Blocked by #4, and it also fails on Linux.'), ...triage]) }),
+  ]);
+  assert.equal(by(1).lastActivity, '2026-11-20');
+  assert.equal(by(2).lastActivity, '2026-12-02');
+});
+
+test('R250: when no event of the first timeline page counts, dump reads older pages by cursor until one counts', async () => {
+  const { by, calls } = await dumpOf([
+    node(1, 'old comment behind triage notes', { timeline: page([comment('2026-12-01T10:00:00Z', 'Blocked by #4')], 'c1') }),
+    node(2, 'nothing behind triage notes', { timeline: page([comment('2026-12-01T10:00:00Z', 'Blocked by #4')], 'd1') }),
+    node(3, 'first page counts', { timeline: page([comment('2026-11-22T10:00:00Z', 'hi')], 'never') }),
+  ], {
+    c1: page([comment('2026-11-23T10:00:00Z', 'Seen again.')], 'c2'),
+    d1: page([xref('2026-11-23T10:00:00Z', 'Issue')], 'd2'),
+    d2: page([comment('2026-11-24T10:00:00Z', 'Triage verification note — x')]),
+  });
+  assert.equal(by(1).lastActivity, '2026-11-23');
+  assert.equal(by(2).lastActivity, '2026-11-20');
+  assert.equal(by(3).lastActivity, '2026-11-22');
+  assert.deepEqual(calls.map((v) => `${v.name}#${v.number}<${v.before}`), ['app#1<c1', 'app#2<d1', 'app#2<d2']);
+});
+
+test('R250: a failed older timeline read exits 1 with the issue named', async () => {
+  const ws = workspace();
+  const fake = activityFake([node(1, 'x', { timeline: page([comment('2026-12-01T10:00:00Z', 'Blocked by #4')], 'gone') })]);
+  const r = await run(dump, [], { workspace: ws, gh: fake.gh });
+  assert.equal(r.rc, 1);
+  assert.match(r.err, /cannot read the timeline of acme\/app#1/);
 });
 
 test('R240: every file-reading script refuses a --dir outside <workspace>/state/ and writes nothing', async () => {

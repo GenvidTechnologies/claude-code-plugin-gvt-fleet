@@ -8,7 +8,9 @@
 //   == <project>: <n> open issues in <k> repos -> <file>
 //      not in project: <n>; untriaged: <n>; with parent: <n>; umbrellas: <n>; Road block field: present|absent
 //      <repo>: open <n>, not in project <n>, untriaged <n>      (one line per repository that has an open issue)
-// An issue entry is { repo, number, title, created, labels, parent, subs, notInProject, roadBlock, body }.
+// An issue entry is { repo, number, title, created, lastActivity, labels, parent, subs, notInProject,
+// roadBlock, body }. lastActivity is the day of the issue's last activity (see ACTIVITY_TYPES and
+// isTriageComment), or its creation day when nothing counts.
 // Exit codes: 0 written, 1 refused folder, unreadable config or workspace, a GitHub failure, or no
 // repository with a matching "project" key, 64 usage.
 import fs from 'node:fs';
@@ -30,13 +32,79 @@ export const FIELD = 'Road block';
 
 const USAGE = 'usage: node dump.mjs [--workspace <folder>] [--dir <work dir>] [--project owner/N]';
 
-const ISSUES = `query DumpIssues($owner: String!, $name: String!, $after: String) {
+// The timeline events that count as activity. A label, project-field, body or title edit is not
+// among them, so triage and grooming do not refresh the date. A cross-reference counts only when its
+// source is a pull request: a triage link comment on another issue also cross-references this one.
+export const ACTIVITY_TYPES = ['ISSUE_COMMENT', 'CROSS_REFERENCED_EVENT', 'CONNECTED_EVENT', 'REFERENCED_EVENT', 'REOPENED_EVENT'];
+
+const TIMELINE = `timelineItems(last: $last, before: $before, itemTypes: [${ACTIVITY_TYPES.join(', ')}]) {
+        pageInfo { hasPreviousPage startCursor }
+        nodes { __typename
+          ... on IssueComment { createdAt body }
+          ... on CrossReferencedEvent { createdAt source { __typename } }
+          ... on ConnectedEvent { createdAt }
+          ... on ReferencedEvent { createdAt }
+          ... on ReopenedEvent { createdAt } } }`;
+
+const TIMELINE_PAGE = 10;
+
+const MORE = `query DumpTimeline($owner: String!, $name: String!, $number: Int!, $last: Int!, $before: String) {
+  repository(owner: $owner, name: $name) { issue(number: $number) { ${TIMELINE} } }
+}`;
+
+// A comment that triage or grooming posts: a verification note, a link line, a duplicate mark or an
+// acceptance pointer (the recipes of the triage contract and of gvt-dev's triage and plan skills).
+const TRIAGE_COMMENT = [
+  /^Triage verification note\b/,
+  /^(?:Blocked by|Duplicate of|Depends on)\s+(?:[\w.-]+\/[\w.-]+)?#\d+\.?\s*$/,
+  /^Acceptance criteria for this work are pledged on\b/,
+];
+
+/** True when the comment body is one that triage or grooming posts, so it is not activity. */
+export function isTriageComment(body) {
+  const text = String(body ?? '').replace(/\r/g, '').trim();
+  const first = text.split('\n')[0];
+  return TRIAGE_COMMENT.some((re, k) => re.test(k === 1 ? text : first));
+}
+
+/** True when a timeline node counts as activity. */
+export function isActivity(n) {
+  if (!n?.createdAt) return false;
+  if (n.__typename === 'IssueComment') return !isTriageComment(n.body);
+  if (n.__typename === 'CrossReferencedEvent') return n.source?.__typename === 'PullRequest';
+  return ['ConnectedEvent', 'ReferencedEvent', 'ReopenedEvent'].includes(n.__typename);
+}
+
+/** The newest activity time in a page of timeline nodes (oldest first), or null. */
+function newest(nodes) {
+  const hits = (nodes ?? []).filter(isActivity).map((n) => n.createdAt);
+  return hits.length ? hits.reduce((a, b) => (a > b ? a : b)) : null;
+}
+
+/** The time of the issue's last activity, reading older timeline pages while none counts. */
+async function lastActivity(gh, repo, i) {
+  let page = i.timelineItems;
+  for (;;) {
+    const at = newest(page?.nodes);
+    if (at) return at;
+    if (!page?.pageInfo?.hasPreviousPage) return i.createdAt;
+    const [owner, name] = repo.split('/');
+    const res = await gh.graphql(MORE, { owner, name, number: i.number, last: TIMELINE_PAGE, before: page.pageInfo.startCursor });
+    page = res.data?.repository?.issue?.timelineItems;
+    if (!page || (res.errors ?? []).length > 0) {
+      throw failure(`cannot read the timeline of ${repo}#${i.number}: ${(res.errors ?? []).map((e) => e.message).join('; ') || 'not found'}`);
+    }
+  }
+}
+
+const ISSUES = `query DumpIssues($owner: String!, $name: String!, $after: String, $last: Int!, $before: String) {
   repository(owner: $owner, name: $name) { issues(first: 50, after: $after, states: OPEN) {
     pageInfo { hasNextPage endCursor }
     nodes { number title createdAt body
       labels(first: 30) { nodes { name } }
       parent { number repository { nameWithOwner } }
-      subIssuesSummary { total completed } } } }
+      subIssuesSummary { total completed }
+      ${TIMELINE} } } }
 }`;
 
 async function readRepoIssues(gh, repo) {
@@ -44,7 +112,7 @@ async function readRepoIssues(gh, repo) {
   const nodes = [];
   let after = null;
   for (;;) {
-    const res = await gh.graphql(ISSUES, { owner, name, after });
+    const res = await gh.graphql(ISSUES, { owner, name, after, last: TIMELINE_PAGE, before: null });
     const page = res.data?.repository?.issues;
     if (!page || (res.errors ?? []).length > 0) {
       throw failure(`cannot read the open issues of ${repo}: ${(res.errors ?? []).map((e) => e.message).join('; ') || 'not found'}`);
@@ -89,6 +157,7 @@ export async function main(argv, deps = {}) {
             number: i.number,
             title: i.title,
             created: i.createdAt.slice(0, 10),
+            lastActivity: (await lastActivity(gh, repo, i)).slice(0, 10),
             labels: i.labels.nodes.map((l) => l.name),
             parent: i.parent ? `${i.parent.repository.nameWithOwner}#${i.parent.number}` : null,
             subs: i.subIssuesSummary?.total ? `${i.subIssuesSummary.completed}/${i.subIssuesSummary.total}` : null,

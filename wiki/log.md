@@ -6,6 +6,7 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-19
 
+* **Update**: `wiki/skill-scripts.md` (#316). The `dump.mjs` section: each dumped issue gets `lastActivity`, and a new "Last activity" section says which timeline events count (comments that triage did not post, pull request cross-references, linked pull requests, commits that name the issue, a reopen) and which do not (label, field and body edits, issue cross-references, triage comments). No `raw/` capture drove this run: the source is the change to `plugin/skills/groom/scripts/dump.mjs`.
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #307 to #311). Duplicates: a new "Supersede an open issue" section, for a newer issue that reverses an open one (#311 and #49). Mutation recipes: before the first write after a pause, compare `origin/main` with the report's read sha and read each issue's `updatedAt`. "Check a body" also runs the private-name scan on the draft, from a temporary git repository, until #317 ships. A new "Read back body" recipe drops the newline that `--jq` adds. No `raw/` capture drove this run: the source is the triage of #307 to #311.
 
 ## 2026-12-11

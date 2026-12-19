@@ -375,7 +375,7 @@ The coach sends the text in each worker's session (`claude attach <session.short
 For the choice of one worker for a group whose worker runs already, the text to send is this, with `<ref>` set to that worker's issue and `<other keys>` to the other issues of the group:
 
 ```
-You also do the work of <other keys>, which triage linked to <ref>, in this worktree and on side branches. The final pull request also says Fixes <other key> for each of them.
+You also do the work of <other keys>, which triage linked to <ref>, in this worktree and on side branches. The final pull request also says Fixes <other key> for each of them, or Refs instead of Fixes for an issue that stays open.
 ```
 
 ### The worker's prompt
@@ -409,7 +409,7 @@ The text names no step of the prompt, so it also fits a worker that runs with a 
 
 The finish turn is the worker's last turn before `wrap`. When the issue is done, the worker runs the retro, and then it stops before the finish turn and waits (step 6 of the prompt). Its last message says whether the retro side pull request merged or the user approved no proposal. When the user says that the issue is done, the skill sends the finish turn (see "Send the finish turn"). The coach can also send it in the worker's session (`claude attach <session.shortId>`).
 
-Step 7 of the prompt says what the worker does in the finish turn: it merges `origin/main` into its worktree branch (a merge, because the branch is already on `origin`), re-checks the acceptance criteria, lists the follow-ups, checks that every side branch is merged and that the retro is done, and opens the final pull request into `main` with the closing keyword. Its last message ends with the number of that pull request, and its list of follow-ups is what "After `wrapped`" reads.
+Step 7 of the prompt says what the worker does in the finish turn: it merges `origin/main` into its worktree branch (a merge, because the branch is already on `origin`), re-checks the acceptance criteria, lists the follow-ups, checks that every side branch is merged and that the retro is done, and opens the final pull request into `main` with the closing keyword. For an issue that stays open, because an acceptance criterion is not met and the user or the coach chose to keep it open, the final pull request says Refs instead of Fixes, and says why; the worker's last message names that issue (#315). Its last message ends with the number of that pull request, and its list of follow-ups is what "After `wrapped`" reads.
 
 The worker does not merge the final pull request, because a merge into `main` can deploy in some repositories. The skill merges it when the user says to wrap the worker (see "Merge and wrap"), then runs `wrap`.
 

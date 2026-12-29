@@ -124,7 +124,7 @@ async function sandbox(t, { leases = [], agents = [], files = {}, rateLimits = n
     claude: fake,
     clock: { now: () => NOW, sleep: async () => {} },
     // The worktrees of the made-up workspace count as present; a temp path is read from the disk.
-    isDir: (p) => p.replaceAll('/', '\\').toLowerCase().startsWith(WS.toLowerCase()) || fs.existsSync(p),
+    isDir: (p) => p.toLowerCase().startsWith(WS.toLowerCase()) || fs.existsSync(p),
     out: (x) => out.push(x),
     err: (x) => err.push(x),
     log: { append: (e) => events.push(e) },
@@ -235,7 +235,7 @@ test('R109: a worker row whose issue is not cached, or has no issue number, has 
 });
 
 test('R65: status joins a lease, a session and a worker file whose paths differ in drive-letter case and slashes', async (t) => {
-  assert.equal(MARKERS.length, 14);
+  assert.equal(MARKERS.length, 15);
   const { pure, cmd } = await views(t, {
     leases: [lease()],
     agents: [bg({ cwd: 'c:/work/fleet/repos/acme/app/.claude/worktrees/app-1' })],

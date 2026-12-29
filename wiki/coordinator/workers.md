@@ -21,6 +21,16 @@ The list gives a `pid` and a `status` only while the process of the session runs
 
 Every `claude agents` call has a time limit of 30 seconds. When the limit passes, the `claude` process is killed (on Windows with `taskkill /T`, which ends its whole process tree) and the call fails with result code 124 and `timed out after 30000 ms` in the error. The call returns after about 30 seconds, and after at most about 38 seconds when the kill is slow. The command then treats the agents list as unreadable, and does what the command's own section says for that case (for example [`status`](#gvt-fleet-status) exits 1). A `watch` poll whose call times out can end its run up to one such call after `--minutes`. A call took 0.5 to 1.1 s on the measured machine (972 to 1112 ms on 2026-11-06, 526 to 572 ms on 2026-11-09).
 
+The other `claude` calls have time limits too (#115), and end in the same way:
+
+| Call | Limit | Measured | What a timeout means |
+|---|---|---|---|
+| `claude --bg` | 60 seconds | 3.4 s | The session may have started. The command looks for it by name, as after a start that returned. When it is listed, the result is `created`. When it is not, the result is `failed` with step `confirm`, and the claim is kept. |
+| `claude stop` | 30 seconds | 0.4 s | A note in the result. The safety check runs again and the removal goes on. |
+| `claude rm` | 300 seconds | 0.9 to 3.4 s | The removal may have stopped anywhere, so the result is `half-removed`. The call is not repeated in the same run. |
+
+The times were measured on 2026-12-29 in a small sandbox repository, on Claude Code 2.1.358. `claude rm` deletes the worktree folder, which takes longer with many files, so its limit is the widest.
+
 A listed entry is the session of a worktree when all of these hold:
 
 - Its `kind` is not `interactive`.

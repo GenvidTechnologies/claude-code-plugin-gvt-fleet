@@ -12,6 +12,7 @@ import { repoShortName } from './config.mjs';
 import { ensureClone } from './clones.mjs';
 import { ensureTrusted } from './trust.mjs';
 import { resolveExe } from './proc.mjs';
+import { TIMED_OUT } from './claude-cli.mjs';
 import { workerFile } from './hook-state.mjs';
 import { isLive, matchSessions, pickSession } from './sessions.mjs';
 import { decideProof } from './merge-proof.mjs';
@@ -233,10 +234,15 @@ export async function createWorktree(deps, { claims, key, reposDir, defaultBranc
   }
 
   let started;
+  let timedOut = null;
   try {
     started = await deps.claude.startBg({ cwd: t.base, name: t.name, prompt });
   } catch (e) {
-    return { status: 'failed', step: 'start', key, reason: e.message };
+    if (!e.timedOut) return { status: 'failed', step: 'start', key, reason: e.message };
+    // The killed call may have started the session: look for it by name, as after a start that returned. When it is not
+    // listed, the `confirm` failure below keeps the claim, so that a session that appears later can be adopted (#115).
+    timedOut = e.message;
+    started = { stdout: '', id: null };
   }
 
   // Confirm by name. The printed id is only a hint: its format is not pinned.
@@ -250,7 +256,7 @@ export async function createWorktree(deps, { claims, key, reposDir, defaultBranc
     }
   }
   if (!session) {
-    return { status: 'failed', step: 'confirm', key, printedId: started.id ?? null, reason: `claude --bg printed ${JSON.stringify(started.stdout?.trim() ?? '')} but no session named ${t.name} is listed` };
+    return { status: 'failed', step: 'confirm', key, printedId: started.id ?? null, reason: timedOut ? `${timedOut}, and no session named ${t.name} is listed` : `claude --bg printed ${JSON.stringify(started.stdout?.trim() ?? '')} but no session named ${t.name} is listed` };
   }
   const sessionId = session.sessionId ?? session.id;
   const shortId = sessionId.slice(0, 8);
@@ -756,7 +762,8 @@ async function rmWithRetry(deps, id, opts) {
     attempts += 1;
     res = await deps.claude.rm(id, opts);
     const text = `${res.stdout ?? ''}\n${res.stderr ?? ''}`;
-    if (res.code === 0 || !LOCK_ERROR(text) || attempts >= RM_ATTEMPTS) break;
+    // A call that passed its time limit is not repeated: its output may be cut, and the wait was long already (#115).
+    if (res.code === 0 || res.code === TIMED_OUT || !LOCK_ERROR(text) || attempts >= RM_ATTEMPTS) break;
     await deps.sleep(RM_RETRY_MS);
   }
   return { res, attempts };
@@ -771,7 +778,7 @@ export function parseDiscardValue(text) {
 async function rmSession(deps, id, consent) {
   let { res, attempts } = await rmWithRetry(deps, id);
   let usedDiscard = false;
-  if (res.code !== 0 && consent) {
+  if (res.code !== 0 && res.code !== TIMED_OUT && consent) {
     const value = parseDiscardValue(`${res.stdout}\n${res.stderr}`);
     if (value) {
       const again = await rmWithRetry(deps, id, { discardUnpushed: value });
@@ -1027,7 +1034,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
 
   // A lock that outlived the lock retries, while the session is not live, names a process that is not this worker: its pid
   // can have been reused by any program (#126). It is removed as stale, and `claude rm` runs once more.
-  if (!orphan && res.code !== 0 && LOCK_ERROR(output)) {
+  if (!orphan && res.code !== 0 && res.code !== TIMED_OUT && LOCK_ERROR(output)) {
     const o3 = await observe(deps, t);
     if (!o3.agentsError && !o3.running && o3.listed && o3.locked !== null) {
       const u = await unlockStale(deps, t, o3.locked);
@@ -1046,7 +1053,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
   // can read a merged tip as unpushed. When the value it reports names exactly the issue-branch tip that a merged pull request
   // has as its head, checked out in the worktree, wrap passes that value back once. Any other commit gets no consent.
   let provenDiscard = false;
-  if (consentProvenTip && !orphan && !discard && res.code !== 0 && latest.provenTip) {
+  if (consentProvenTip && !orphan && !discard && res.code !== 0 && res.code !== TIMED_OUT && latest.provenTip) {
     const value = parseDiscardValue(output);
     const sha = value?.split('@')[0] ?? '';
     const tip = latest.provenTip;
@@ -1064,9 +1071,11 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
 
   let after = await observe(deps, t);
   if (after.agentsError) notes.push(`cannot re-read claude agents: ${after.agentsError}`);
-  const isHalf = () => (after.folder.exists && !after.listed ? true : res.code !== 0 && halfFailedText(output));
+  // A `claude rm` that was killed at its time limit may have stopped anywhere, so it is never read as done or as refused (#115).
+  const isHalf = () => (after.folder.exists && !after.listed ? true : res.code === TIMED_OUT || (res.code !== 0 && halfFailedText(output)));
   let removalAttempts = 1;
-  let transient = res.code !== 0 && BUSY_TEXT.test(output);
+  const busy = () => res.code !== 0 && res.code !== TIMED_OUT && BUSY_TEXT.test(output);
+  let transient = busy();
   let holders = null;
   while (isHalf()) {
     holders = await deps.findHolders(t.path);
@@ -1091,7 +1100,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
       attempts += again.attempts;
       usedDiscard = usedDiscard || again.usedDiscard;
       output = again.output;
-      transient = res.code !== 0 && BUSY_TEXT.test(output);
+      transient = busy();
     } else if (isLeftoverFolder(o2.folder)) {
       // git no longer lists it: only the leftover folder (and perhaps the session) is open.
       const step = await clearLeftover(deps, t, o2, { lease, consent: discard, steps: {} });

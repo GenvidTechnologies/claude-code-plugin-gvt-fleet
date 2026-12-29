@@ -1,7 +1,12 @@
 // The worker join behind `status`: leases, `claude agents` entries and hook worker files, joined by
 // worker identity (repo, worktree name), compared in lowercase. Pure: no I/O, no clock reads.
 import path from 'node:path';
-import { isLive, matchSessions, pickSession } from './sessions.mjs';
+import {
+  isLive,
+  isRunning,
+  matchSessions,
+  pickSession,
+} from './sessions.mjs';
 import { classifySession } from './worker-state.mjs';
 import { parseWorktreeCwd } from './worktree-path.mjs';
 import { parseLeaseKey, parseTaskWorktreeName, taskNames } from './worker-key.mjs';
@@ -61,6 +66,7 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
   const markers = [];
   const session = agentsError ? null : pickSession(matches);
   const live = isLive(session);
+  const running = isRunning(session);
   const currentId = session?.sessionId ?? lease?.sessionId ?? null;
   const { hook, stale } = hookFor(rec, currentId);
   if (stale) markers.push('stale-records');
@@ -85,14 +91,15 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
     state = 'no-session';
     if (held || !lease) markers.push(lease ? 'no-session' : 'records-only');
     if (midTurn(hook)) markers.push('hook-live-session-gone');
-  } else if (!live) {
+  } else if (!running) {
     state = 'done';
     reason = `agents:${session.state}`;
     // A background session can show `done` between its turns: keep the last message of the turn.
     detail = hook?.detail ?? null;
     since = hook?.since ?? null;
-    if (held) markers.push('session-done');
-    if (midTurn(hook)) markers.push('hook-live-session-gone');
+    // A process that waits after its turn is not a finished session: its lease is extended below (#146).
+    if (held && !live) markers.push('session-done');
+    if (!live && midTurn(hook)) markers.push('hook-live-session-gone');
   } else {
     if (hook && hook.state !== 'done') {
       ({ state, reason, detail, since, questions = null } = hook);
@@ -138,7 +145,7 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
     questions,
     since,
     lease: lease ? { state: lease.state, expiresAt: lease.expiresAt ?? null, refreshed: false, expiredAt } : null,
-    session: session ? { shortId: session.id ?? null, sessionId: session.sessionId ?? null, agentsState: session.state ?? session.status ?? null, kind: session.kind ?? null } : null,
+    session: session ? { shortId: session.id ?? null, sessionId: session.sessionId ?? null, agentsState: session.state ?? session.status ?? null, kind: session.kind ?? null, running } : null,
     path: lease?.worktreePath ?? path.join(base, '.claude', 'worktrees', worktree),
     markers,
     issue,
@@ -189,7 +196,7 @@ export function joinWorkers({ leases = [], agents = [], agentsError = null, reco
     const id = idOf(repo, worktree);
     if (seen.has(id)) continue;
     const base = baseOf(repo);
-    const matches = agentsError ? [] : matchSessions(list, { name: worktree, base, sessionId: lease.sessionId ?? null });
+    const matches = agentsError ? [] : matchSessions(list, { name: worktree, base, folder: path.join(base, '.claude', 'worktrees', worktree), sessionId: lease.sessionId ?? null });
     for (const m of matches) taken.add(m);
     seen.add(id);
     if (parsed.kind === 'task') taskIds.add(id);
@@ -326,7 +333,7 @@ export function restartEntries(rows, leases, { exists }) {
   });
 }
 
-/** The restart steps as a Markdown sheet: the workers, the `claude respawn` lines, and the `claude --bg --resume` fallback lines. */
+/** The restart steps as a Markdown sheet: the workers, the `claude respawn` lines, and the `claude --bg --resume` fallback lines with their condition. */
 export function formatRestart(entries, { generatedAt }) {
   const withSession = entries.filter((e) => e.sessionId != null);
   const fence = '```';
@@ -347,6 +354,8 @@ export function formatRestart(entries, { generatedAt }) {
     ...block(withSession.map((e) => `claude respawn ${e.shortId}`)),
     '',
     '## Resume (fallback)',
+    '',
+    'Use a line only when the respawn failed and the session does not run: on a session that still runs, it starts a copy with another id.',
     '',
     ...block(withSession.map((e) => (e.pathExists ? `cd "${e.path}" && claude --bg --resume ${e.sessionId}` : `# ${e.key}: worktree missing: ${e.path}`))),
   ];

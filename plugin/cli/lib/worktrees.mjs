@@ -114,14 +114,16 @@ function folderState(dir) {
 }
 
 export async function observe(deps, t) {
-  const o = { agents: [], agentsError: null, listed: false, locked: null, dropped: [], branchExists: false };
+  const o = { agents: [], sessions: [], agentsError: null, listed: false, locked: null, dropped: [], branchExists: false };
   try {
     o.agents = await deps.claude.agents({ all: true });
   } catch (e) {
     o.agentsError = e.message;
   }
-  o.session = pickSession(matchSessions(o.agents, { name: t.name, base: t.base }));
-  o.running = isLive(o.session);
+  // Every session of the worktree: the worker's own, and each copy that `claude --bg --resume` started in its folder (#338).
+  o.sessions = matchSessions(o.agents, { name: t.name, base: t.base, folder: t.path });
+  o.session = pickSession(o.sessions);
+  o.running = o.sessions.some(isLive);
   o.folder = folderState(t.path);
   if (fs.existsSync(t.base)) {
     const list = await deps.git.run(['worktree', 'list', '--porcelain'], { cwd: t.base });
@@ -153,8 +155,28 @@ export async function observe(deps, t) {
   return o;
 }
 
+/** The listed session the claim names, else the picked one. */
+const mainSession = (o, lease) =>
+  o.sessions.find((s) => (lease?.sessionId && s.sessionId === lease.sessionId) || (lease?.shortId && s.id === lease.shortId)) ?? o.session;
+
 /** The id `claude rm` and `claude stop` take: the listed id, else the recorded short id. */
-const sessionIdOf = (o, lease) => o.session?.id ?? lease?.shortId ?? lease?.sessionId?.slice(0, 8) ?? null;
+const sessionIdOf = (o, lease) => mainSession(o, lease)?.id ?? lease?.shortId ?? lease?.sessionId?.slice(0, 8) ?? null;
+
+/** The ids of the other sessions listed in the worktree folder. */
+const otherSessionIds = (o, lease) => o.sessions.filter((s) => s !== mainSession(o, lease)).map((s) => s.id ?? s.sessionId?.slice(0, 8)).filter(Boolean);
+
+/**
+ * `claude rm` of each other session of the worktree. It comes before the `claude rm` of the worker's own session, which
+ * exits 0 but keeps the worktree while another session is listed in its folder. The `claude rm` of a copy removes only its
+ * list entry then (both read live, #338). A failure is a note: the removal of the worktree reports what is left.
+ */
+async function rmOthers(deps, ids, notes) {
+  for (const id of ids) {
+    const { res } = await rmWithRetry(deps, id);
+    if (res.code === 0) notes.push(`removed the session ${id}, which was listed in the same worktree folder`);
+    else notes.push(`claude rm ${id} (another session in the worktree folder) failed: ${`${res.stdout ?? ''}${res.stderr ?? ''}`.trim()}`);
+  }
+}
 
 /** parseLeaseKey, but a key that is neither an issue nor a task key throws. */
 function readLeaseKey(key) {
@@ -195,7 +217,7 @@ export async function createWorktree(deps, { claims, key, reposDir, defaultBranc
       setWtState(claims, lease, 'created', { sessionId: o.session.sessionId ?? o.session.id, shortId: o.session.id ?? o.session.sessionId?.slice(0, 8), worktreePath: t.path, branch: t.branch });
     }
     const shortId = lease.shortId ?? o.session.id ?? o.session.sessionId?.slice(0, 8) ?? null;
-    return { status: 'noop', key, name: t.name, path: t.path, branch: t.branch, shortId, sessionState: o.session.state ?? null };
+    return { status: 'noop', key, name: t.name, path: t.path, branch: t.branch, shortId, sessionState: o.session.state ?? null, live: isLive(o.session) };
   }
   if (o.folder.exists) {
     return { status: 'refused', step: 'folder', key, path: t.path, reason: `${t.path} exists but no session is listed for ${t.name}; it was not overwritten` };
@@ -979,10 +1001,13 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
     notes.push(u.note);
   }
   if (o.running) {
-    try {
-      await deps.claude.stop(id);
-    } catch (e) {
-      notes.push(`claude stop failed: ${e.message}`);
+    // Every live session of the folder is stopped, a copy under another name included: any of them holds the folder (#338).
+    for (const s of o.sessions.filter(isLive)) {
+      try {
+        await deps.claude.stop(s.id ?? s.sessionId?.slice(0, 8) ?? id);
+      } catch (e) {
+        notes.push(`claude stop failed: ${e.message}`);
+      }
     }
     // A running session can commit between the check and the stop.
     if (!discard) {
@@ -996,6 +1021,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
     }
   }
   if (br && latest.safe) recorded = await recordPushedBranch(deps, t, key, latest, br);
+  await rmOthers(deps, otherSessionIds(o, lease), notes);
   const rm = await removeStep();
   let { res, attempts, usedDiscard, output } = rm;
 
@@ -1156,6 +1182,7 @@ async function clearLeftover(deps, t, o, { lease, consent, steps }) {
   }
   let attempts = 0;
   if (o.session) {
+    await rmOthers(deps, otherSessionIds(o, lease), notes);
     const rm = await rmSession(deps, sessionIdOf(o, lease), consent);
     attempts = rm.attempts;
     if (rm.res.code !== 0) return { kind: 'refused', attempts, output: rm.output };

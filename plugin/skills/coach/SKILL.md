@@ -119,7 +119,7 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 - Mark every `tasks` row as a task. Its `key` is the task id, and it stands in place of an issue title: a task has no issue.
 - For each row with `state` `needs-you`, show `key`, `reason` and `detail` (the worker's last message or question). The coach can answer without attaching. Show `session.shortId` so that the coach can attach.
 - Show `rate-limited` rows next, then the others, with `key`, `state` and `reason`.
-- Wrap-up candidates are the rows where `session.agentsState` is `done`, `failed` or `stopped`, and the `workers` rows where `issue.state` is `closed`. Show them in their own list. Beside each candidate, show `detail` when it is not null: the worker's last message, which can end with the number of a pull request that waits for review. A candidate whose `session.agentsState` is `done` and whose `lease.state` is `held` can be a worker that waits between its turns (see "Is a worker running"). Beside each `workers` candidate, show `issue.title` and every entry of `issue.closingPrs` (`number`, `state`, `headRefName`). `issue` is null when the issue is not in the cache; say so and suggest `sync`. Beside each `tasks` candidate, show its task id and say that it is a task. A task needs no merged pull request to be wrapped.
+- Wrap-up candidates are the rows where `session.agentsState` is `done`, `failed` or `stopped` and `session.running` is not `true`, and the `workers` rows where `issue.state` is `closed`. Show them in their own list. Beside each candidate, show `detail` when it is not null: the worker's last message, which can end with the number of a pull request that waits for review. A candidate whose `session.agentsState` is `done` and whose `lease.state` is `held` can be a worker that waits between its turns (see "Is a worker running"). Beside each `workers` candidate, show `issue.title` and every entry of `issue.closingPrs` (`number`, `state`, `headRefName`). `issue` is null when the issue is not in the cache; say so and suggest `sync`. Beside each `tasks` candidate, show its task id and say that it is a task. A task needs no merged pull request to be wrapped.
 - A candidate is only a candidate. The merge, or for a task the safety check, is proved at wrap-up, not here.
 - Exit 1 with `agents.ok` false: still show the view. Say that liveness and lease refresh did not run, and show `agents.error`. The rows have `session` null.
 - Exit 1 with `agents.ok` true, or no JSON on stdout: the claims database could not be used. Show stderr and stop the overview.
@@ -231,7 +231,7 @@ Decide from a `status` result. The rows are the entries of `workers` and of `tas
 
 - No row: no worker is running.
 - `agents.ok` is false: the sessions are not known, and every row has `session` null. Count every row as running.
-- Otherwise a row is running when its `session` is not null and its `session.agentsState` is not `done`, `failed` or `stopped`.
+- Otherwise a row is running when its `session` is not null and its `session.running` is `true`, or its `session.agentsState` is not `done`, `failed` or `stopped`. The agents list can show `done` for a respawned session that is inside a turn, and `session.running` is `true` then.
 - A row whose `session.agentsState` is `done` and whose `lease.state` is `held` is running too. The agents list can show a background session `done` between its turns, while the worker waits for the coach, for example with a side pull request ready for review. The watch reports such a wait with the reason `agents:done`, so it keeps running until the worker is wrapped or released. The row is still a wrap-up candidate.
 - A worker is running when at least one row is running.
 
@@ -714,7 +714,7 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 |---|---|
 | `check-config` | `coach.contract`, `coach.workspaceRepo` |
 | `sync` | `errors`, `stopped.reason`, `stopped.resetAt` |
-| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.shortId`, `lease.state`, `path`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].path`, `tasks[].session.agentsState`, `tasks[].session.shortId` |
+| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.running`, `session.shortId`, `lease.state`, `path`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].path`, `tasks[].session.agentsState`, `tasks[].session.running`, `tasks[].session.shortId` |
 | `watch` | `event`, `key`, `reason`, `detail`, `since`, `cursor`, `polls`, `agentsErrors` |
 | `ready` | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready` |
 | `class` | `status`, `class`, `previous`, `reason` |

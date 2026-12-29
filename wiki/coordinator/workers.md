@@ -13,25 +13,30 @@ A worker is a background Claude session that the coordinator starts in a worktre
 
 ## Live workers
 
-`worktree create`, `worktree remove`, `worktree finish` and `expire` find the worker session of a worktree with one rule.
+`status`, `dispatch`, `worktree create`, `worktree remove`, `worktree finish`, `wrap` and `expire` find the worker session of a worktree with one rule.
 
-A worker is live when `claude agents --all` lists its session in a state other than `done`, `failed` or `stopped`.
+A worker is live when `claude agents --all` lists its session with a `pid`, or in a state other than `done`, `failed` or `stopped`.
+
+The list gives a `pid` and a `status` only while the process of the session runs. A session that waits after its turn, a respawned one included, is listed `done` with a `pid` and the `status` `idle`; once its process ends, it is listed `done` with neither (read on Claude Code 2.1.358, #146). A live session in the state `done`, `failed` or `stopped` is *running* only while its `status` is `busy` or `waiting`, that is inside a turn. `status` uses that to choose the state of the row.
 
 Every `claude agents` call has a time limit of 30 seconds. When the limit passes, the `claude` process is killed (on Windows with `taskkill /T`, which ends its whole process tree) and the call fails with result code 124 and `timed out after 30000 ms` in the error. The call returns after about 30 seconds, and after at most about 38 seconds when the kill is slow. The command then treats the agents list as unreadable, and does what the command's own section says for that case (for example [`status`](#gvt-fleet-status) exits 1). A `watch` poll whose call times out can end its run up to one such call after `--minutes`. A call took 0.5 to 1.1 s on the measured machine (972 to 1112 ms on 2026-11-06, 526 to 572 ms on 2026-11-09).
 
 A listed entry is the session of a worktree when all of these hold:
 
 - Its `kind` is not `interactive`.
-- Its name equals the worktree name. The comparison ignores case.
-- Its `cwd` is at or below the base clone folder `repos/<owner>/<name>`. The comparison ignores case and treats `\` and `/` alike. An entry with no `cwd` never matches by name.
+- Its name equals the worktree name, and its `cwd` is at or below the base clone folder `repos/<owner>/<name>`. Or, whatever its name, its `cwd` is at or below the worktree folder.
+
+The comparisons ignore case, and treat `\` and `/` alike in a path. An entry with no `cwd` never matches by name or folder.
+
+The folder rule finds a copy of the worker (#338). `claude --bg --resume <session id>` on a session whose process still runs does not continue it: it starts a copy in the same folder, with a new id and, when it gets a prompt, a new name. On a session whose process ended, it continues that session under the same id and name (both read on Claude Code 2.1.358). `worktree create` confirms a new session by its name only.
 
 `expire` also accepts an entry, of any kind, whose `sessionId` or `id` field equals the session id on the claim.
 
-When several entries match, a live one wins over a dead one. The match does not require the session to be live. `worktree create` therefore prints `noop` for a matching dead entry. `worktree remove`, `worktree finish`, `expire` and `dispatch` look at liveness.
+When several entries match, a running one wins over one that waits after its turn, and that one wins over a dead one. `worktree remove` and `wrap` act on all of them (see [`worktree remove`](worktrees.md#gvt-fleet-worktree-remove)). The match does not require the session to be live. `worktree create` therefore prints `noop` for a matching dead entry. `worktree remove`, `worktree finish`, `expire` and `dispatch` look at liveness.
 
 An unknown state counts as live. So an unrecognised state never lets `worktree remove` skip `claude stop`, and never lets `worktree finish` go on while the session may still run.
 
-`failed` and `stopped` count as dead because the session no longer runs.
+`failed` and `stopped` with no `pid` count as dead because the session no longer runs.
 
 ## gvt-fleet dispatch
 
@@ -68,7 +73,7 @@ Cases that keep the claim:
 
 - Lost session: `claude --bg` printed an id but no session is listed (or `claude agents` failed while the command looked for it), or it failed and left a folder or a session behind. The claim is kept and the command exits 1. Nothing is removed. When no session is listed, `gvt-fleet status` shows the claim as `no-session`. Run `dispatch` again to adopt the session, or run `release`.
 - Second run: on an issue that is already held, with a listed live session (matched as in [Live workers](#live-workers)), `dispatch` makes no GitHub write, starts nothing, prints `noop` and exits 0.
-- Adoption: a session that already exists after a fresh claim is adopted and the claim is kept. So is a dead session found on a second run. The exit code is 0 when the session is live and 1 when it is `done`, `failed` or `stopped`. For a dead session, run `gvt-fleet worktree remove <ref>`, then `gvt-fleet release <ref>`.
+- Adoption: a session that already exists after a fresh claim is adopted and the claim is kept. So is a dead session found on a second run. The exit code is 0 when the session is [live](#live-workers) and 1 when it is not. For a dead session, run `gvt-fleet worktree remove <ref>`, then `gvt-fleet release <ref>`.
 
 - Side effects: GitHub reads and writes on one issue (as `claim`, and as the release on rollback), a fetch and fast-forward of the base clone, a trust entry, a background `claude` session, and `state/claims.db`. It does not change the branch record (`config/branches.json`); `worktree remove` writes it.
 - Exit codes: 0 for `created`, `noop`, or an adopted live session. 1 for a refusal, a failure, a rollback, or an adopted session that is not live. 2 when `claimAccount` is not set (checked once the pre-checks pass) or the config is invalid. 64 for wrong arguments (no ref, more than two arguments, a bad ref, an argument that starts with `-` and is not one of the flags above, a flag with no value, a bad combination of the linked-group flags, a `--also` or `--group` ref that is not known, or a `--prompt-file` or `--owners-file` that cannot be read).
@@ -137,9 +142,9 @@ Shows one line per worker, for issue workers and task workers. With `--restart` 
 
 State of a row:
 
-- A live session takes the state of the last hook record of that session. The state is `working`, `needs-you` or `rate-limited`.
-- If the session has no hook record, or the hook state is `done`, the state comes from `claude agents`. A session in the state `blocked` gives `needs-you` with the reason `agents:blocked`. Any other live state gives `working`.
-- A session that is not live gives `done`, with the reason `agents:<state>`. Its `detail` and `since` come from the last hook record of the session, as for a live session: after a Stop, or the idle prompt that follows it, `detail` is the last message of the turn. The agents list can show a background session `done` between its turns while the worker waits, so this message can end with the number of a pull request that waits for review (#178).
+- A running session (see [Live workers](#live-workers)) takes the state of the last hook record of that session. The state is `working`, `needs-you` or `rate-limited`.
+- If the session has no hook record, or the hook state is `done`, the state comes from `claude agents`. A session in the state `blocked` gives `needs-you` with the reason `agents:blocked`. Any other running session gives `working`.
+- A session that is not running gives `done`, with the reason `agents:<state>`. When its process still waits, the session is live, so its lease is extended, and the row has no `session-done` marker (#146). Its `detail` and `since` come from the last hook record of the session, as for a live session: after a Stop, or the idle prompt that follows it, `detail` is the last message of the turn. The agents list can show a background session `done` between its turns while the worker waits, so this message can end with the number of a pull request that waits for review (#178).
 - No matched session gives `no-session`.
 - When the agents list cannot be read, the state is the hook state, or `unknown` when there is none.
 - For a row whose session's last hook record is an `idle_prompt` notification, `detail` is the last message of the Stop that ended the turn, and `since` is the time of that Stop. That Stop is the first record found when the session's own records are read back from the notification, other `idle_prompt` records aside. When another record of the session comes first, the Stop is not in the last 64 KB of the file, or it has no last message, `detail` is the notification message and `since` the notification time. A Stop of another session is never used. Other notification types keep their own message. The row's session is the matched session, else the session named by the lease; a row with neither uses the last record of the file.
@@ -153,14 +158,14 @@ Output: one line for each worker, issue and task workers in one sorted list, and
 <key> <state>[ <reason>] lease <expiresAt|none>[ (expired at <time>)] session <shortId|-> <path>[ [marker,marker]]
 ```
 
-With `--json` it prints `{agents, workers, tasks, ignored, rateLimits}`. `agents` is `{ok}`, or `{ok, error}` when the list could not be read. `workers` holds the issue workers, and the rows that have no key. `tasks` holds the task workers. It is always present and is `[]` when there is no task worker. `ignored` is `{records, leases}`: two counts, of the hook files of other repos and of the leases with an unreadable key. `rateLimits` is the content of the newest of two snapshots, by their `observed_at`: `state/rate-limits.json`, and `rate-limits.json` in the plugin data folder (`CLAUDE_PLUGIN_DATA` when set, else `~/.claude/plugins/data/gvt-fleet-gvt-plugins/`), which the plugin-mode status line writes for every workspace on the machine ([ADR 0028](../decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md)). It is `null` when neither can be read. Each worker and each task has `key`, `repo`, `worktree`, `state`, `reason`, `detail`, `since`, `questions`, `lease`, `session`, `path`, a `"markers"` list and `issue`. `questions` is `[{question, header, options, multiSelect}]` (`options` lists the option labels) while the worker waits on an `AskUserQuestion` call, and `null` otherwise. It is always present on this version. `lease` is `null` or `{state, expiresAt, refreshed, expiredAt}`. `session` is `null` or `{shortId, sessionId, agentsState, kind}`. `issue` is `null` or `{title, state, closingPrs}`, where `closingPrs` is a list of `{number, state, headRefName}`. It comes from the issue cache. It is `null` when the row has no issue key or the issue is not in the cache (run `gvt-fleet sync` to fill it). For a task, `key` is the task id and `issue` is `null`.
+With `--json` it prints `{agents, workers, tasks, ignored, rateLimits}`. `agents` is `{ok}`, or `{ok, error}` when the list could not be read. `workers` holds the issue workers, and the rows that have no key. `tasks` holds the task workers. It is always present and is `[]` when there is no task worker. `ignored` is `{records, leases}`: two counts, of the hook files of other repos and of the leases with an unreadable key. `rateLimits` is the content of the newest of two snapshots, by their `observed_at`: `state/rate-limits.json`, and `rate-limits.json` in the plugin data folder (`CLAUDE_PLUGIN_DATA` when set, else `~/.claude/plugins/data/gvt-fleet-gvt-plugins/`), which the plugin-mode status line writes for every workspace on the machine ([ADR 0028](../decisions/0028-keep-the-usage-limit-snapshot-in-the-plugin-data-folder.md)). It is `null` when neither can be read. Each worker and each task has `key`, `repo`, `worktree`, `state`, `reason`, `detail`, `since`, `questions`, `lease`, `session`, `path`, a `"markers"` list and `issue`. `questions` is `[{question, header, options, multiSelect}]` (`options` lists the option labels) while the worker waits on an `AskUserQuestion` call, and `null` otherwise. It is always present on this version. `lease` is `null` or `{state, expiresAt, refreshed, expiredAt}`. `session` is `null` or `{shortId, sessionId, agentsState, kind, running}`. `agentsState` is the raw state of the agents list, and `running` is `false` for a session that ended or that waits after its turn. `issue` is `null` or `{title, state, closingPrs}`, where `closingPrs` is a list of `{number, state, headRefName}`. It comes from the issue cache. It is `null` when the row has no issue key or the issue is not in the cache (run `gvt-fleet sync` to fill it). For a task, `key` is the task id and `issue` is `null`.
 
 Markers name a mismatch between the three sources, or a lease that is not in the normal state. A healthy worker has none.
 
 | Marker | Meaning |
 |---|---|
 | `no-session` | A held lease and no session matches it. This is a lost session (see [gvt-fleet dispatch](#gvt-fleet-dispatch)). |
-| `session-done` | The lease is held and its session is `done`, `failed` or `stopped`. |
+| `session-done` | The lease is held and its session is `done`, `failed` or `stopped`, with no process. |
 | `no-claim` | A session matches and there is no active lease. |
 | `records-only` | There is a hook file, and neither a lease nor a session. Also set for a row with no lease when the agents list cannot be read. |
 | `hook-done-session-live` | The hook records say the session ended, and `claude agents` lists it as live. |
@@ -169,7 +174,7 @@ Markers name a mismatch between the three sources, or a lease that is not in the
 | `revived` | The lease had expired, its worker is live, and this run extended it. |
 | `lease-expired` | The lease is held and past its expiry, and the worker is not live (or the agents list could not be read). The lease is left to `gvt-fleet expire`. |
 | `session-id-mismatch` | The session id on the lease differs from the id of the matched session. |
-| `duplicate-session` | More than one `claude agents` entry matches the worker. This includes a second entry for a worker that already has a row. |
+| `duplicate-session` | More than one `claude agents` entry matches the worker. This includes a second entry for a worker that already has a row, and a copy that `claude --bg --resume` started. |
 | `claiming` | The lease is in the `claiming` state. |
 | `releasing` | The lease is in the `releasing` state. Run `gvt-fleet release <ref>` or `gvt-fleet expire`. |
 | `unknown-agents-state` | The session has a state other than `working`, `blocked`, `done`, `failed` or `stopped`. It counts as live. |
@@ -189,7 +194,7 @@ It reads the same sources as `status`, joins them the same way, extends the same
 
 1. `## Workers`: one line per worker and task worker, sorted as `status` sorts them: `<key> <shortId|-> <state> <detail|->`. `detail` is the last message, on one line, cut at 100 characters.
 2. `## Respawn`: one `claude respawn <shortId>` line per session.
-3. `## Resume (fallback)`: one `cd "<worktree path>" && claude --bg --resume <session id>` line per session. When the worktree folder does not exist, the line is `# <key>: worktree missing: <path>` instead.
+3. `## Resume (fallback)`: one `cd "<worktree path>" && claude --bg --resume <session id>` line per session. When the worktree folder does not exist, the line is `# <key>: worktree missing: <path>` instead. A sentence above the block says when to use it: only when the respawn failed and the session does not run, because on a session that still runs the line starts a copy (#338). `wrap` stops and removes such a copy with the worker.
 
 An empty block holds `# none`. A worker with no session id gets no command line, and a last line names it: `No session id: <key>, …`.
 

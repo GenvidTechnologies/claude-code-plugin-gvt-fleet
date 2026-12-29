@@ -4,6 +4,11 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-29
+
+* **Update**: `wiki/coordinator/workers.md`, `wiki/coordinator/worktrees.md` and `wiki/coordinator/coach-skill-contract.md` (#338, #146). A session with a `pid` is live, the sessions of a worktree are also found by its folder, `worktree remove` and `wrap` stop and remove each of them, and `status --json` has `session.running`. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/` and the probe that decision record 0033 describes.
+* **Creation**: `wiki/decisions/0033-tell-a-live-session-by-its-process-and-find-its-copies-by-folder.md` (#338, #146), listed in the decisions index.
+
 ## 2026-12-19
 
 * **Update**: `wiki/skill-scripts.md` (retro of #316). The "Last activity" section records what GitHub's issue timeline gives, read live: the order of `timelineItems(last:)`, the `source` type of a cross-reference, the inferred cross-reference of a triage link comment, and the dump times. No `raw/` capture drove this run: the source is the probe of #316.

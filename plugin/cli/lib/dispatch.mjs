@@ -14,7 +14,7 @@ import {
 } from './worker-key.mjs';
 import { claimIssue, releaseClaim } from './claims.mjs';
 import { inspectClone } from './clones.mjs';
-import { isLive, matchSessions, pickSession } from './sessions.mjs';
+import { matchSessions, pickSession } from './sessions.mjs';
 import { createWorktree, names, splitKey } from './worktrees.mjs';
 
 const SSH_SCP_RE = /^git@github\.com:([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/;
@@ -149,7 +149,7 @@ export function composePrompt(key, prompt, g = {}) {
 async function startTraces(deps, t) {
   const found = [];
   try {
-    const session = pickSession(matchSessions(await deps.claude.agents({ all: true }), { name: t.name, base: t.base }));
+    const session = pickSession(matchSessions(await deps.claude.agents({ all: true }), { name: t.name, base: t.base, folder: t.path }));
     if (session) found.push(`a session named ${t.name} (${session.state ?? 'state unknown'})`);
   } catch (e) {
     return { unknown: true, found: [`claude agents could not be read again: ${e.message}`] };
@@ -337,7 +337,7 @@ export async function startWorker(deps, a, { key, t, ours, base, release }) {
 
   if (wt.status === 'created') return { ...base, ...wt, rollback: null };
   if (wt.status === 'noop') {
-    const live = isLive({ state: wt.sessionState });
+    const { live } = wt;
     return { ...base, ...wt, status: live && !ours ? 'noop' : 'adopted', live, rollback: live ? null : 'kept' };
   }
 

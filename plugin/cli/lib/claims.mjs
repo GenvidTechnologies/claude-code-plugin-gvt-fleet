@@ -273,6 +273,7 @@ function leaseWorker(lease, reposDir) {
     const t = target(reposDir, lease.key);
     query.name = t.name;
     query.base = t.base;
+    query.folder = t.path;
   }
   return query;
 }
@@ -280,7 +281,7 @@ function leaseWorker(lease, reposDir) {
 /**
  * Held leases past their expiry are refreshed when their worker is live, and released otherwise.
  * A worker is live when `claude agents` lists its session (matched by session id, or by worktree name in the base clone
- * when `reposDir` is passed) and the state is not done, failed or stopped. A `releasing` row (an earlier release failed) and a `failed` row that wrote to GitHub
+ * or by worktree folder when `reposDir` is passed) and its process runs or its state is not done, failed or stopped (isLive). A `releasing` row (an earlier release failed) and a `failed` row that wrote to GitHub
  * are released without the session check. A `claiming` row whose start or heartbeat is older than the lease length
  * is residue of a process that died mid-claim; it is released the same way. A younger `claiming` row is left alone,
  * because another process may be mid-claim. When the session list cannot be read, held leases are left alone.

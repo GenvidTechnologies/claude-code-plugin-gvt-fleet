@@ -153,6 +153,50 @@ test('R254: expire refreshes the lease of a done session whose process runs, and
   }
 });
 
+// ---- a session that never started (#309) ----
+
+// Read live for a worktree that Claude Code could not create: `failed`, no pid, and the base clone as its folder.
+const failedStart = (over = {}) => ended({ state: 'failed', ...over });
+const rows = (agents, { exists, leases = [lease({ worktreePath: WT })], now = NOW } = {}) =>
+  joinWorkers({ leases, agents, records: [], config: CONFIG, workspace: WS, reposDir: `${WS}\\repos`, now, exists }).workers;
+
+test('R256: status reports a session that failed before it had a worktree as not-started', () => {
+  const [w] = rows([failedStart()], { exists: () => false });
+  assert.equal(w.state, 'needs-you');
+  assert.equal(w.reason, 'not-started');
+  assert.match(w.detail, /failed before its first turn .* claude logs abcd1234/);
+  assert.deepEqual(w.markers, ['worktree-missing', 'session-done', 'lease-expired']);
+  assert.equal(w.session.agentsState, 'failed');
+});
+
+test('R256: status keeps done for a failed session whose worktree exists, and marks nothing without an exists check', () => {
+  const [w] = rows([failedStart()], { exists: () => true });
+  assert.deepEqual([w.state, w.reason], ['done', 'agents:failed']);
+  assert.equal(w.markers.includes('worktree-missing'), false);
+  assert.equal(rows([failedStart()])[0].markers.includes('worktree-missing'), false);
+});
+
+test('R256: status marks a missing worktree of a live or lost worker, not of a bare claim or a session that just started', () => {
+  const gone = { exists: () => false };
+  const marked = (list) => list[0].markers.includes('worktree-missing');
+  assert.equal(marked(rows([running({ state: 'working' })], gone)), true);
+  assert.equal(rows([running({ state: 'working' })], gone)[0].state, 'working');
+  assert.equal(marked(rows([], gone)), true);
+  assert.equal(marked(rows([], { ...gone, leases: [lease({ sessionId: null })] })), false, 'a claim with no worktree yet');
+  const starting = ended({ state: 'working', startedAt: NOW.getTime() - 5000 });
+  assert.equal(marked(rows([starting], gone)), false, 'the folder is made a few seconds after the start');
+});
+
+test('R256: watch prints a not-started worker once per run, also when it started before the cursor', () => {
+  const [w] = rows([failedStart()], { exists: () => false });
+  const row = { ...w, lease: w.lease.state };
+  const at = { cursorMs: NOW.getTime(), agentsOk: true, nowMs: NOW.getTime() };
+  const first = nextWaits(null, [row], at);
+  assert.deepEqual(first.lines.map((l) => [l.key, l.reason]), [[KEY, 'not-started']]);
+  assert.match(first.lines[0].detail, /claude logs abcd1234/);
+  assert.deepEqual(nextWaits(first.memo, [row], at).lines, []);
+});
+
 // ---- wrap ----
 
 /**

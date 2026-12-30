@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2026-12-29
 
+* **Update**: `wiki/coordinator/workers.md` and `wiki/coordinator/coach-skill-contract.md` (#309). `status` and `watch` report a session that failed before it had a worktree with the reason `not-started`, and the marker `worktree-missing` names a missing worktree folder. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/status.mjs` and a live probe recorded on #309.
+* **Update**: `wiki/coordinator/workers.md` and `wiki/coordinator/worktrees.md` (#115). `claude --bg`, `claude stop` and `claude rm` have time limits, with what a timeout means for each. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/claude-cli.mjs` and `plugin/cli/lib/worktrees.mjs`.
 * **Update**: `wiki/coordinator/workers.md`, `wiki/coordinator/worktrees.md` and `wiki/coordinator/coach-skill-contract.md` (#338, #146). A session with a `pid` is live, the sessions of a worktree are also found by its folder, `worktree remove` and `wrap` stop and remove each of them, and `status --json` has `session.running`. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/` and the probe that decision record 0033 describes.
 * **Creation**: `wiki/decisions/0033-tell-a-live-session-by-its-process-and-find-its-copies-by-folder.md` (#338, #146), listed in the decisions index.
 

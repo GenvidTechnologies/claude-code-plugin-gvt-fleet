@@ -123,6 +123,8 @@ async function sandbox(t, { leases = [], agents = [], files = {}, rateLimits = n
     gh: gh.gh,
     claude: fake,
     clock: { now: () => NOW, sleep: async () => {} },
+    // The worktrees of the made-up workspace count as present; a temp path is read from the disk.
+    isDir: (p) => p.toLowerCase().startsWith(WS.toLowerCase()) || fs.existsSync(p),
     out: (x) => out.push(x),
     err: (x) => err.push(x),
     log: { append: (e) => events.push(e) },
@@ -233,7 +235,7 @@ test('R109: a worker row whose issue is not cached, or has no issue number, has 
 });
 
 test('R65: status joins a lease, a session and a worker file whose paths differ in drive-letter case and slashes', async (t) => {
-  assert.equal(MARKERS.length, 14);
+  assert.equal(MARKERS.length, 15);
   const { pure, cmd } = await views(t, {
     leases: [lease()],
     agents: [bg({ cwd: 'c:/work/fleet/repos/acme/app/.claude/worktrees/app-1' })],
@@ -992,4 +994,20 @@ test('R225: status --json keeps its own snapshot when it is newer than the share
   s.ctx.env = {};
   assert.equal(await statusCommand(s.ctx, []), 0, s.err.join('\n'));
   assert.deepEqual(JSON.parse(s.out.join('\n')).rateLimits, own);
+});
+
+test('R256: the status line and the --json row name a worktree folder that does not exist', async (t) => {
+  const started = NOW.getTime() - 25 * 60 * 1000;
+  for (const json of [false, true]) {
+    const s = await sandbox(t, { json, leases: [lease({ worktreePath: WT1 })], agents: [bg({ cwd: BASE, state: 'failed', startedAt: started })] });
+    s.ctx.isDir = () => false;
+    assert.equal(await statusCommand(s.ctx, []), 0, s.err.join('\n'));
+    const text = s.out.join('\n');
+    if (json) {
+      const w = JSON.parse(text).workers[0];
+      assert.deepEqual([w.state, w.reason, w.markers], ['needs-you', 'not-started', ['worktree-missing', 'session-done']]);
+    } else {
+      assert.match(text.split('\n')[0], /^acme\/app#1 needs-you not-started lease .* \[worktree-missing,session-done\]$/);
+    }
+  }
 });

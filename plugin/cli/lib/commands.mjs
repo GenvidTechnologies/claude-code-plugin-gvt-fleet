@@ -1229,6 +1229,15 @@ export async function expireCommand(ctx, args) {
   });
 }
 
+/** True when `p` is a folder. The commands take `ctx.isDir` instead when a test injects one. */
+function isDir(p) {
+  try {
+    return fs.statSync(p).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The worker view: leases, `claude agents --json --all` and the hook worker files, read once each and joined in memory.
  * Held leases whose worker is live are extended. It makes no GitHub call. Exit 1 when the agents list cannot be read
@@ -1274,6 +1283,7 @@ export async function statusCommand(ctx, args) {
       workspace,
       reposDir: path.join(workspace, 'repos'),
       now,
+      exists: ctx.isDir ?? isDir,
       rateLimits: readNewestRateLimits([ctx.stateDir, sharedDataDir({ home: ctx.paths?.home, env: ctx.env ?? process.env })]),
       issues: new Map(cache.readIssues().map((r) => [String(r.key).toLowerCase(), r])),
     });
@@ -1293,14 +1303,7 @@ export async function statusCommand(ctx, args) {
     });
     if (agentsError) ctx.err(`claude agents unavailable: ${view.agents.error}`);
     if (restart) {
-      const isDir = (p) => {
-        try {
-          return fs.statSync(p).isDirectory();
-        } catch {
-          return false;
-        }
-      };
-      const entries = restartEntries([...joined.workers, ...joined.tasks], leases, { exists: isDir });
+      const entries = restartEntries([...joined.workers, ...joined.tasks], leases, { exists: ctx.isDir ?? isDir });
       const generatedAt = new Date(now instanceof Date ? now.getTime() : Number(now)).toISOString();
       if (ctx.json) ctx.out(JSON.stringify({ generatedAt, agents: view.agents, entries }, null, 2));
       else ctx.out(formatRestart(entries, { generatedAt }));
@@ -1388,6 +1391,7 @@ export async function watchCommand(ctx, args) {
         workspace,
         reposDir: path.join(workspace, 'repos'),
         now: new Date(pollMs),
+        exists: ctx.isDir ?? isDir,
         issues: new Map(),
       });
       const rows = [...joined.workers, ...joined.tasks].map((w) => ({ key: w.key ?? `${w.repo}:${w.worktree}`, state: w.state, reason: w.reason, detail: w.detail, questions: w.questions, since: w.since, lease: w.lease?.state ?? null }));

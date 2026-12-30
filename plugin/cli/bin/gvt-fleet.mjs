@@ -293,7 +293,7 @@ const HELP = {
     usage: 'gvt-fleet expire',
     args: [],
     description:
-      'Handles leases past their expiry. A lease whose worker is live (its session is listed by claude agents, matched by session id or by worktree name in the base clone, and is not done, failed or stopped) is extended. Any other expired lease is released. A release that failed earlier is retried, and a claim that stopped mid-way (still claiming after leaseMinutes) is released. It leaves labels and assignees that were set by hand alone. A task lease follows the same rule (live: extended; otherwise released), and a dead expired task lease is released with no GitHub call. A lease whose key cannot be read is reported as failed, and the other leases are still handled. It exits 1 when any lease could not be handled.',
+      'Handles leases past their expiry. A lease whose worker is live (its session is listed by claude agents, matched by session id, by worktree name in the base clone or by worktree folder, and its process runs or its state is not done, failed or stopped) is extended. Any other expired lease is released. A release that failed earlier is retried, and a claim that stopped mid-way (still claiming after leaseMinutes) is released. It leaves labels and assignees that were set by hand alone. A task lease follows the same rule (live: extended; otherwise released), and a dead expired task lease is released with no GitHub call. A lease whose key cannot be read is reported as failed, and the other leases are still handled. It exits 1 when any lease could not be handled.',
   },
   dispatch: {
     exit2: 'invalid configuration, or (issue form only) a missing claim account',

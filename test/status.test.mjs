@@ -187,7 +187,7 @@ test('R64: status --json prints the documented structure, sorted with needs-you 
   assert.deepEqual(Object.keys(w).sort(), ['detail', 'issue', 'key', 'lease', 'markers', 'path', 'questions', 'reason', 'repo', 'session', 'since', 'state', 'worktree']);
   assert.equal(w.issue, null, 'nothing is cached, so the issue is null');
   assert.deepEqual(Object.keys(w.lease).sort(), ['expiredAt', 'expiresAt', 'refreshed', 'state']);
-  assert.deepEqual(Object.keys(w.session).sort(), ['agentsState', 'kind', 'sessionId', 'shortId']);
+  assert.deepEqual(Object.keys(w.session).sort(), ['agentsState', 'kind', 'running', 'sessionId', 'shortId']);
   assert.equal(w.repo, 'acme/app');
   assert.equal(w.worktree, 'app-9');
   assert.equal(w.reason, 'turn-ended');

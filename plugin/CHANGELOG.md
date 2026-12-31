@@ -7,11 +7,12 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-12-31
+
 ### Fixed
 
 - **`wrap` and `worktree remove` handle a worker that was resumed with `claude --bg --resume`.** On a session that still runs, that command starts a copy with another id and another name in the same worktree folder. The commands now find every background session of the folder, stop each live one after the safety check passes, and remove each before the worker's own. Before, the copy held the folder and the wrap ended `half-removed` until it was stopped by hand (#338).
 - **A session whose process runs counts as live, also when `claude agents` shows it `done`.** `status` and `expire` extend the lease of a respawned worker and of one that waits between its turns, and `status` gives no `session-done` or `lease-expired` marker for it. While it is inside a turn, its row is not `done`. `wrap` stops such a session and runs the safety check again before it removes anything (#146).
-
 - **A worker whose session never started is reported.** `claude --bg` returns before the worktree exists, so `dispatch` reports `created` for a session that then fails to make it. `status` now gives such a worker `needs-you` with the reason `not-started` and names the `claude logs` command that shows why, and `watch` prints a line for it. The new marker `worktree-missing` names any worker whose worktree folder does not exist (#309).
   - **Consumers:** the contract number does not change. `reason` has the new value `not-started`.
 - **`claude --bg`, `claude stop` and `claude rm` have time limits** of 60, 30 and 300 seconds, so a call that never returns no longer stalls `dispatch`, `worktree create`, `worktree remove` or `wrap`. After a timed-out start, the command looks for the session by name and keeps the claim when it finds none. A timed-out `claude rm` gives `half-removed` (#115).

@@ -4,6 +4,10 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2026-12-31
+
+* **Update**: `wiki/issue-triage.md` (retro of the triage of #346 and #347). Required fields: an issue that asks for a live check of a merged fix names the case that failed and confirms that it was reproduced (#346), and a cause in Claude Code is checked against its public documentation, read as raw markdown (#347). Mutation recipes: a new "Read back comment" recipe. No `raw/` capture drove this run: the source is the triage of #346 and #347.
+
 ## 2026-12-29
 
 * **Update**: `wiki/coordinator/workers.md` and `wiki/coordinator/coach-skill-contract.md` (#309). `status` and `watch` report a session that failed before it had a worktree with the reason `not-started`, and the marker `worktree-missing` names a missing worktree folder. No `raw/` capture drove this run: the source is the staged change to `plugin/cli/lib/status.mjs` and a live probe recorded on #309.

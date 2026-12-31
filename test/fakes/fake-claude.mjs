@@ -51,7 +51,12 @@ export function createFakeClaude(script = {}) {
       calls.push({ op: 'stop', id });
       return respond('stop', id, () => {
         const s = script.track ? find(id) : null;
-        if (s) s.state = 'done';
+        if (s) {
+          // As `claude stop`: the process ends, so the entry loses its pid and status.
+          s.state = 'done';
+          delete s.pid;
+          delete s.status;
+        }
         return { code: 0, stdout: '', stderr: '' };
       });
     },

@@ -1,7 +1,12 @@
 // The worker join behind `status`: leases, `claude agents` entries and hook worker files, joined by
 // worker identity (repo, worktree name), compared in lowercase. Pure: no I/O, no clock reads.
 import path from 'node:path';
-import { isLive, matchSessions, pickSession } from './sessions.mjs';
+import {
+  isLive,
+  isRunning,
+  matchSessions,
+  pickSession,
+} from './sessions.mjs';
 import { classifySession } from './worker-state.mjs';
 import { parseWorktreeCwd } from './worktree-path.mjs';
 import { parseLeaseKey, parseTaskWorktreeName, taskNames } from './worker-key.mjs';
@@ -22,7 +27,13 @@ export const MARKERS = [
   'claiming',
   'releasing',
   'unknown-agents-state',
+  'worktree-missing',
 ];
+
+/** The reason of a worker whose session failed before it had a worktree folder (#309). */
+export const NOT_STARTED = 'not-started';
+// A new session is listed a few seconds before its worktree folder exists.
+const START_GRACE_MS = 60 * 1000;
 
 const KNOWN_AGENT_STATES = ['working', 'blocked', 'done', 'failed', 'stopped'];
 const ACTIVE_LEASE_STATES = ['claiming', 'held', 'releasing'];
@@ -57,10 +68,11 @@ function hookFor(rec, sessionId) {
   return { hook: { state: rec.state, reason: rec.reason, detail: rec.detail, since: rec.since, questions: rec.questions ?? null }, stale: false };
 }
 
-function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsError, nowMs, issues = new Map() }) {
+function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsError, nowMs, issues = new Map(), exists = null }) {
   const markers = [];
   const session = agentsError ? null : pickSession(matches);
   const live = isLive(session);
+  const running = isRunning(session);
   const currentId = session?.sessionId ?? lease?.sessionId ?? null;
   const { hook, stale } = hookFor(rec, currentId);
   if (stale) markers.push('stale-records');
@@ -71,6 +83,12 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
   let expiredAt = null;
   if (lease?.state === 'claiming') markers.push('claiming');
   if (lease?.state === 'releasing') markers.push('releasing');
+
+  const dir = lease?.worktreePath ?? path.join(base, '.claude', 'worktrees', worktree);
+  // Only a worker that had a worktree, or should have one, can miss it: a bare claim or an old hook file has none.
+  const starting = live && nowMs - Number(session.startedAt ?? 0) < START_GRACE_MS;
+  const missing = exists !== null && Boolean(session || lease?.worktreePath) && !starting && !exists(dir);
+  if (missing) markers.push('worktree-missing');
 
   let state;
   let reason = null;
@@ -85,14 +103,21 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
     state = 'no-session';
     if (held || !lease) markers.push(lease ? 'no-session' : 'records-only');
     if (midTurn(hook)) markers.push('hook-live-session-gone');
-  } else if (!live) {
+  } else if (missing && !live && session.state === 'failed' && !hook) {
+    // `claude --bg` returns before the worktree exists. When Claude Code cannot make it, the session fails with no turn.
+    state = 'needs-you';
+    reason = NOT_STARTED;
+    detail = `the session failed before its first turn and left no worktree folder; claude logs ${session.id ?? session.sessionId?.slice(0, 8)} shows why`;
+    if (held) markers.push('session-done');
+  } else if (!running) {
     state = 'done';
     reason = `agents:${session.state}`;
     // A background session can show `done` between its turns: keep the last message of the turn.
     detail = hook?.detail ?? null;
     since = hook?.since ?? null;
-    if (held) markers.push('session-done');
-    if (midTurn(hook)) markers.push('hook-live-session-gone');
+    // A process that waits after its turn is not a finished session: its lease is extended below (#146).
+    if (held && !live) markers.push('session-done');
+    if (!live && midTurn(hook)) markers.push('hook-live-session-gone');
   } else {
     if (hook && hook.state !== 'done') {
       ({ state, reason, detail, since, questions = null } = hook);
@@ -138,8 +163,8 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
     questions,
     since,
     lease: lease ? { state: lease.state, expiresAt: lease.expiresAt ?? null, refreshed: false, expiredAt } : null,
-    session: session ? { shortId: session.id ?? null, sessionId: session.sessionId ?? null, agentsState: session.state ?? session.status ?? null, kind: session.kind ?? null } : null,
-    path: lease?.worktreePath ?? path.join(base, '.claude', 'worktrees', worktree),
+    session: session ? { shortId: session.id ?? null, sessionId: session.sessionId ?? null, agentsState: session.state ?? session.status ?? null, kind: session.kind ?? null, running } : null,
+    path: dir,
     markers,
     issue,
     refresh,
@@ -154,11 +179,13 @@ function buildRow({ id, key, repo, worktree, lease, matches, rec, base, agentsEr
  * `issues` is a Map from the lowercase issue key (`owner/name#N`) to its cached issue row.
  * Each row's `issue` is `{title, state, closingPrs: [{number, state, headRefName}]}` from the entry for its key (the lookup
  * lowercases the key), or `null` when the row has no key or the issue is not in the map.
+ * `exists(path)` (optional) says whether a worktree folder exists; without it, no row gets the `worktree-missing` marker or
+ * the reason `not-started`.
  * A worker whose key is a task key (`owner/name@slug.YYYYMMDD.n`) is in `tasks`, a list always present, with the same row keys;
  * its `issue` is null. An active lease whose key is neither an issue key nor a task key is not shown: it is counted in `ignored.leases` and its key is listed in
  * `ignoredLeaseKeys` (a field the commands strip before they print).
  */
-export function joinWorkers({ leases = [], agents = [], agentsError = null, records = [], config, workspace, reposDir, now, rateLimits, issues = new Map() }) {
+export function joinWorkers({ leases = [], agents = [], agentsError = null, records = [], config, workspace, reposDir, now, rateLimits, issues = new Map(), exists = null }) {
   const nowMs = toMs(now);
   const list = agentsError ? [] : agents ?? [];
   const configured = (config?.repos ?? []).map((r) => r.repo);
@@ -189,11 +216,11 @@ export function joinWorkers({ leases = [], agents = [], agentsError = null, reco
     const id = idOf(repo, worktree);
     if (seen.has(id)) continue;
     const base = baseOf(repo);
-    const matches = agentsError ? [] : matchSessions(list, { name: worktree, base, sessionId: lease.sessionId ?? null });
+    const matches = agentsError ? [] : matchSessions(list, { name: worktree, base, folder: path.join(base, '.claude', 'worktrees', worktree), sessionId: lease.sessionId ?? null });
     for (const m of matches) taken.add(m);
     seen.add(id);
     if (parsed.kind === 'task') taskIds.add(id);
-    rows.push(buildRow({ id, key: lease.key, repo, worktree, lease, matches, rec: recById.get(id), base, agentsError, nowMs, issues }));
+    rows.push(buildRow({ id, key: lease.key, repo, worktree, lease, matches, rec: recById.get(id), base, agentsError, nowMs, issues, exists }));
   }
 
   // Agents entries not taken by a lease: identity from the worktree cwd, else from the base clone.
@@ -230,7 +257,7 @@ export function joinWorkers({ leases = [], agents = [], agentsError = null, reco
   for (const [id, g] of groups) {
     seen.add(id);
     if (g.ident.task) taskIds.add(id);
-    rows.push(buildRow({ id, key: g.ident.key, repo: g.ident.repo, worktree: g.ident.worktree, lease: null, matches: g.matches, rec: recById.get(id), base: baseOf(g.ident.repo), agentsError, nowMs, issues }));
+    rows.push(buildRow({ id, key: g.ident.key, repo: g.ident.repo, worktree: g.ident.worktree, lease: null, matches: g.matches, rec: recById.get(id), base: baseOf(g.ident.repo), agentsError, nowMs, issues, exists }));
   }
 
   // Hook files with neither lease nor session.
@@ -247,7 +274,7 @@ export function joinWorkers({ leases = [], agents = [], agentsError = null, reco
     const m = new RegExp(`^${repoName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-([1-9][0-9]*)$`, 'i').exec(r.worktree);
     const task = m ? null : parseTaskWorktreeName(config, r.repo, r.worktree);
     if (task) taskIds.add(id);
-    rows.push(buildRow({ id, key: m ? `${r.repo}#${m[1]}` : task, repo: r.repo, worktree: r.worktree, lease: null, matches: [], rec: r, base: baseOf(r.repo), agentsError, nowMs, issues }));
+    rows.push(buildRow({ id, key: m ? `${r.repo}#${m[1]}` : task, repo: r.repo, worktree: r.worktree, lease: null, matches: [], rec: r, base: baseOf(r.repo), agentsError, nowMs, issues, exists }));
   }
 
   sortRows(rows);
@@ -326,7 +353,7 @@ export function restartEntries(rows, leases, { exists }) {
   });
 }
 
-/** The restart steps as a Markdown sheet: the workers, the `claude respawn` lines, and the `claude --bg --resume` fallback lines. */
+/** The restart steps as a Markdown sheet: the workers, the `claude respawn` lines, and the `claude --bg --resume` fallback lines with their condition. */
 export function formatRestart(entries, { generatedAt }) {
   const withSession = entries.filter((e) => e.sessionId != null);
   const fence = '```';
@@ -347,6 +374,8 @@ export function formatRestart(entries, { generatedAt }) {
     ...block(withSession.map((e) => `claude respawn ${e.shortId}`)),
     '',
     '## Resume (fallback)',
+    '',
+    'Use a line only when the respawn failed and the session does not run: on a session that still runs, it starts a copy with another id.',
     '',
     ...block(withSession.map((e) => (e.pathExists ? `cd "${e.path}" && claude --bg --resume ${e.sessionId}` : `# ${e.key}: worktree missing: ${e.path}`))),
   ];

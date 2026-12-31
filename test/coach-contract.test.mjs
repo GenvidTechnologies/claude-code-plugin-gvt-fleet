@@ -252,7 +252,7 @@ test('R111: status --json carries agents.ok, agents.error and the keys of each w
   assert.equal(w.worktree, session.name);
   assert.equal(w.state, 'needs-you');
   assertKeys(w.lease, { state: 'string' }, 'status worker.lease');
-  assertKeys(w.session, { agentsState: 'string', shortId: 'string' }, 'status worker.session');
+  assertKeys(w.session, { agentsState: 'string', shortId: 'string', running: 'boolean' }, 'status worker.session');
   assertKeys(w.issue, { title: 'string', state: 'string', closingPrs: 'array' }, 'status worker.issue');
   assert.equal(w.issue.closingPrs.length, 1);
 
@@ -284,7 +284,7 @@ test('R156: status --json carries tasks[] with key, state, reason, detail, lease
   assert.equal(w.worktree, taskSession.name);
   assert.equal(w.state, 'needs-you');
   assertKeys(w.lease, { state: 'string' }, 'status task.lease');
-  assertKeys(w.session, { agentsState: 'string', shortId: 'string' }, 'status task.session');
+  assertKeys(w.session, { agentsState: 'string', shortId: 'string', running: 'boolean' }, 'status task.session');
 
   // With no task worker, tasks is an empty array and not absent.
   const none = await statusSandbox(t, { agents: [issueSession] });

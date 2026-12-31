@@ -2,6 +2,9 @@
 
 const BLOCKED = 'agents:blocked';
 const DONE = 'agents:done';
+// A worker whose session failed before it had a worktree folder (status.mjs). It has no turn whose time could be compared
+// with the cursor, so each run reports it once, until the worker is removed (#309).
+const NOT_STARTED = 'not-started';
 
 // A background session can show `done` in the agents list between its turns, while it waits for the coach. A row in
 // that state whose lease is still held is a wait, identified like a hook wait.
@@ -23,6 +26,7 @@ export function oneLine(detail, max = 160) {
  * first one. `nowMs` is the poll time; an emitted `agents:blocked` line carries it as `since`.
  * A row is a wait when its `state` is `needs-you`, or when it is `done` with the reason `agents:done` and its `lease`
  * (the lease state) is `held`. Such a done wait keeps the `turnEnded` entry of its key: it is the same turn.
+ * A `needs-you` row with the reason `not-started` is printed whatever the cursor.
  * Returns `{ lines, memo }` and never changes its input.
  */
 export function nextWaits(memo, rows, { cursorMs, agentsOk, nowMs }) {
@@ -53,7 +57,7 @@ export function nextWaits(memo, rows, { cursorMs, agentsOk, nowMs }) {
       continue;
     }
     const sinceMs = Date.parse(row.since);
-    if (!Number.isFinite(sinceMs) || sinceMs < cursorMs) continue;
+    if (row.reason !== NOT_STARTED && (!Number.isFinite(sinceMs) || sinceMs < cursorMs)) continue;
     emitted[id] = true;
     if (row.reason === 'turn-ended') turnEnded[row.key] = true;
     else if (row.reason !== DONE) delete turnEnded[row.key];

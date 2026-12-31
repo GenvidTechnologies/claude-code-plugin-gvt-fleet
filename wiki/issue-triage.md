@@ -159,6 +159,14 @@ Observed on #8: the row "A Monitor line starts a new turn in an interactive
 coach session" went to a background worker, and the issue closed on merge with
 the row unchecked.
 
+An issue that asks for a live check of a merged fix names the exact case that
+failed before the fix, and has a step that confirms the case was reproduced
+before the result is read. Check each alternative in its steps against the
+issue that reported the fault. Observed in triage on #346: the body said to
+"resume or respawn" a running worker, and #338 records that a respawned worker
+already wrapped normally. A check made with a respawn could pass without
+testing the fix.
+
 An issue names the file it changes and quotes the sentence to change. It does
 not give a line number. A line number goes stale when another change lands in
 the file while the issue is open. Observed on #15: the body cited
@@ -319,6 +327,16 @@ what a CI runner has, is checked before the issue is triaged. Observed in
 triage on #75: the body said that `commands.validate` already needs `node` for
 `claude`. `claude` can be a native executable that needs no `node`, and CI
 does not run `claude`.
+
+An issue that puts a cause in Claude Code, or calls the cause unknown, is
+checked against the public Claude Code documentation before it is triaged. The
+body quotes the sentence that fits, links its section, and marks the cause as
+inferred until a test shows it. Read the page as raw markdown, for example with
+`curl -sSL https://code.claude.com/docs/en/agent-view.md`: a fetch tool can
+return part of a long page as a summary, and a summary is not a quote. Observed
+in triage on #347: the body treated the loss of Remote Control as unexplained,
+while the agent view page says that the supervisor can stop the process of a
+session left idle for an hour or more.
 
 An acceptance row that pledges a test total counts tests as the runner does,
 the `# tests` and `# pass` lines of a TAP run, not the `test(` calls in the
@@ -744,7 +762,7 @@ release that ships the no-op switch of the blocking issue above", and
 
 The exact commands the triage skill runs to apply **approved** changes. `{id}`,
 `{type}`, `{otherTypes}`, `{canonical}`, `{other}`, `{title}`, `{tmpfile}`,
-`{triagedLabel}`, `{needsInfoLabel}`, `{closeReason}`, and `{roadBlock}` are substituted by the skill. (There are
+`{triagedLabel}`, `{needsInfoLabel}`, `{closeReason}`, `{commentId}`, and `{roadBlock}` are substituted by the skill. (There are
 no `{p}`/`{a}` substitutions — this repo has no priority or area labels.)
 
 When a recipe's set would be empty, omit its --remove-label flag.
@@ -764,6 +782,7 @@ and the writes of #309 to #311 ran on 2026-12-14 and 2026-12-19.
 - Read back body: `gh issue view {id} --json body --jq .body`, compared with `{tmpfile}` after removing every CR and the one newline that `--jq` adds at the end, for example `diff <(tr -d '\r' < {tmpfile}) <(gh issue view {id} --json body --jq .body | tr -d '\r' | sed '$d')`. No output means the body matches. Observed in the triage of #307: a diff without `sed '$d'` reported one added empty line, and the bodies were equal.
 - Edit body (language fix / fill missing info): `gh issue edit {id} --body-file {tmpfile}` — the skill writes the approved new body to `{tmpfile}` first
 - Comment: `gh issue comment {id} --body-file {tmpfile}` — the skill writes the comment text to `{tmpfile}` first
+- Read back comment: `gh api repos/GenvidTechnologies/claude-code-plugin-gvt-fleet/issues/comments/{commentId} --jq .body`, compared with `{tmpfile}` as in "Read back body", `sed '$d'` included. `{commentId}` is the number at the end of the URL that `gh issue comment` prints. Observed in the triage of #347: a diff without `sed '$d'` reported one added empty line on a comment that matched.
 - Flag missing info: `gh issue edit {id} --add-label {needsInfoLabel}` (i.e. `question`; pair with a Comment saying what's missing)
 - Clear missing-info flag: `gh issue edit {id} --remove-label {needsInfoLabel}`
 - Mark duplicate: `gh issue edit {id} --add-label duplicate` then `gh issue comment {id} --body "Duplicate of #{canonical}"`

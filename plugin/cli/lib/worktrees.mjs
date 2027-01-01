@@ -17,6 +17,7 @@ import { workerFile } from './hook-state.mjs';
 import { isLive, matchSessions, pickSession } from './sessions.mjs';
 import { decideProof } from './merge-proof.mjs';
 import { decideNothingToLose, issueAccepted } from './nothing-to-lose.mjs';
+import { deleteSideBranches, judgeSideBranches, uncoveredText } from './side-branches.mjs';
 import { parseLeaseKey, taskNames } from './worker-key.mjs';
 
 export const RM_ATTEMPTS = 5;
@@ -356,22 +357,26 @@ async function workedBranches(git, t, skip) {
   return out;
 }
 
+/** The remote-tracking ref of the default branch, or null when there is none. */
+async function defaultRefOf(git, base, defaultBranch) {
+  for (const ref of [defaultBranch ? `refs/remotes/origin/${defaultBranch}` : null, 'refs/remotes/origin/HEAD'].filter(Boolean)) {
+    if ((await git(['rev-parse', '--verify', '--quiet', ref], base)).code === 0) return ref;
+  }
+  return null;
+}
+
 /** False when `tip` is on the default branch of origin (no work of its own). True when it is not, or when that cannot be told. */
 async function hasOwnCommits(git, base, tip, defaultBranch) {
   if (!tip) return false;
-  const refs = [defaultBranch ? `refs/remotes/origin/${defaultBranch}` : null, 'refs/remotes/origin/HEAD'].filter(Boolean);
-  for (const ref of refs) {
-    if ((await git(['rev-parse', '--verify', '--quiet', ref], base)).code !== 0) continue;
-    return (await git(['merge-base', '--is-ancestor', tip, ref], base)).code !== 0;
-  }
-  return true;
+  const ref = await defaultRefOf(git, base, defaultBranch);
+  return ref === null || (await git(['merge-base', '--is-ancestor', tip, ref], base)).code !== 0;
 }
 
 /**
  * Gather the facts of the nothing-to-lose proof and decide it (decideNothingToLose in nothing-to-lose.mjs).
  * `readIssueRefs` (async) returns the issue state and the pull requests that refer to it; nothing else is read when the
- * issue is open or cannot be read. `held` is [{branch, tip, ownCommits?}], the branches the worker holds; `ownCommits` is
- * read when it is absent. A branch with commits of its own is matched against the `known` pull requests first, then looked
+ * issue is open or cannot be read. `held` is [{branch, tip, ownCommits?, covered?, prs?}], the branches the worker holds; `ownCommits` is
+ * read when it is absent. A `covered` branch (judgeSideBranches, with the merged pull requests `prs`) passes with no lookup. A branch with commits of its own is matched against the `known` pull requests first, then looked
  * up by its tip (`GET repos/{repo}/commits/{sha}/pulls`). Returns {problems, proofs, proven}.
  */
 export async function nothingToLose(deps, t, { readIssueRefs, held = [], defaultBranch, known = [] }) {
@@ -380,6 +385,10 @@ export async function nothingToLose(deps, t, { readIssueRefs, held = [], default
   if (refs?.error || !issueAccepted(refs)) return decideNothingToLose({ key: t.key, refs, branches: [] });
   const branches = [];
   for (const h of held) {
+    if (h.covered) {
+      branches.push(h);
+      continue;
+    }
     const ownCommits = h.ownCommits ?? (await hasOwnCommits(git, t.base, h.tip, defaultBranch));
     let lookup = null;
     if (ownCommits) {
@@ -391,11 +400,12 @@ export async function nothingToLose(deps, t, { readIssueRefs, held = [], default
   return decideNothingToLose({ key: t.key, refs, branches });
 }
 
-/** `{ error }` or `{ count }`: how many commits of `tip` are on no remote branch. */
+/** `{ error }` or `{ count, shas }`: the commits of `tip` that are on no remote branch. */
 async function unpushedOf(git, cwd, tip) {
   const ahead = await git(['rev-list', tip, '--not', '--remotes'], cwd);
   if (ahead.code !== 0) return { error: `git rev-list failed: ${ahead.stderr.trim()}` };
-  return { count: lines(ahead.stdout).length };
+  const shas = lines(ahead.stdout);
+  return { count: shas.length, shas };
 }
 
 /**
@@ -508,10 +518,15 @@ async function unlockStale(deps, t, reason) {
  * Plain mode looks up pull requests only when something is unpushed. A step that cannot be read counts as unsafe.
  * With `waiveEmpty` (a task worker), a branch with no commits of its own, checked out and not pushed, counts as pushed, and
  * `provenTip` is its tip. No merge proof is asked for; a branch that has commits must have them on a remote branch.
+ * With `judgeSides` (`wrap`), every side branch, that is the worked branches and a checked-out branch that is not the issue
+ * branch, is also judged commit by commit (judgeSideBranches in side-branches.mjs, #119, #120, #128). A covered one is no
+ * problem, pushed or not; one that is not covered keeps the rules above, and its problem names the commit and the failed
+ * checks. The judgements are returned in `sides`; `otherBranches` lists the covered worked branches too, because nothing is
+ * deleted here.
  * With `leftoverFolder`, the folder is not looked at (`inFolder` is false) and the base clone view is used: the issue branch
  * is the checked-out one.
  */
-export async function safetyCheck(deps, t, o, { requireMerged = false, requireClosing = false, closingPrs = [], readClosingPrs, readIssueRefs, defaultBranch, leftoverFolder = false, waiveEmpty = false } = {}) {
+export async function safetyCheck(deps, t, o, { requireMerged = false, requireClosing = false, closingPrs = [], readClosingPrs, readIssueRefs, defaultBranch, leftoverFolder = false, waiveEmpty = false, judgeSides = false } = {}) {
   const problems = [];
   const git = (args, cwd) => deps.git.run(args, { cwd });
   const inFolder = !leftoverFolder && o.folder.exists && !o.folder.unsafe;
@@ -577,12 +592,16 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
   // pull request has HEAD as its head. The problem is held back: a merged pull request at HEAD waives it.
   const unpushed = []; // problems that need no pull request lookup text (a failed git read)
   let unpushedCount = 0; // commits of HEAD on no remote-tracking ref
+  let unpushedShas = [];
   let pushed = false;
   {
     const ahead = await unpushedOf(git, cwd, head);
     if (ahead.error) unpushed.push(ahead.error);
     else if (ahead.count === 0) pushed = true;
-    else unpushedCount = ahead.count;
+    else {
+      unpushedCount = ahead.count;
+      unpushedShas = ahead.shas;
+    }
   }
 
   // The issue branch is the unit of work, whatever is checked out. Its remote name is a local config read.
@@ -603,15 +622,6 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
     if (u.error) issueUnpushed.push(u.error);
     else if (u.count > 0) issueUnpushed.push(`${t.branch} has ${u.count} commit(s) on no remote branch`);
   }
-  // A worked branch has no waiver: its commits are on a remote branch, or it is a problem.
-  const workedUnpushed = [];
-  const otherBranches = [];
-  for (const w of worked) {
-    const u = await unpushedOf(git, t.base, w.tip);
-    if (u.error) workedUnpushed.push(`${w.branch}: ${u.error}`);
-    else if (u.count > 0) workedUnpushed.push(`${w.branch} has ${u.count} commit(s) on no remote branch`);
-    else otherBranches.push({ branch: w.branch, tip: w.tip });
-  }
 
   // Pull request lookups. A squash merge leaves the local commits looking unpushed: a merged pull request whose head is
   // that commit waives the unpushed problem. The pull request is looked up under the remote name of the branch, which can
@@ -625,7 +635,7 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
   const l2 = [];
   if (requireMerged) {
     if (tip) l1 = await findPullRequests(deps, t.repo, owner, issueRemote);
-    for (const c of closingPrs) l2.push({ number: c.number, ...(await findPullRequest(deps, c.repo ?? t.repo, c.number)) });
+    for (const c of closingPrs) l2.push({ number: c.number, repo: c.repo, ...(await findPullRequest(deps, c.repo ?? t.repo, c.number)) });
   } else if (tip && (issueUnpushed.length > 0 || (needsCurrent && current === t.branch))) {
     l1 = await findPullRequests(deps, t.repo, owner, issueRemote ?? t.branch);
   }
@@ -639,7 +649,7 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
     const closingRead = await readClosingPrs();
     if (closingRead?.prs) {
       closingPrs = closingRead.prs;
-      for (const c of closingPrs) l2.push({ number: c.number, ...(await findPullRequest(deps, c.repo ?? t.repo, c.number)) });
+      for (const c of closingPrs) l2.push({ number: c.number, repo: c.repo, ...(await findPullRequest(deps, c.repo ?? t.repo, c.number)) });
     }
     proof = decideProof(factsOf(closingRead ?? null));
   }
@@ -651,14 +661,43 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
   const found = [l1].flatMap((x) => x?.prs ?? []).concat(l2.filter((e) => e.pr).map((e) => e.pr));
   const mergedIn = (prs, sha) => Boolean(sha) && prs.some((p) => p.merged_at && p.head?.sha === sha);
   const mergedAt = (sha) => mergedIn(found, sha);
+
+  // The side branches, judged commit by commit against the merged pull requests (only for `wrap`).
+  let sides = new Map();
+  const sideList = [...worked, ...(current && current !== t.branch && current !== defaultBranch ? [{ branch: current, tip: head }] : [])];
+  if (judgeSides && sideList.length > 0) {
+    sides = await judgeSideBranches({
+      run: (args, opts) => deps.git.run(args, opts), git, base: t.base, sides: sideList, defaultRef: await defaultRefOf(git, t.base, defaultBranch),
+      // A closing pull request of another repository has no commit of this one.
+      merged: (l1?.prs ?? []).concat(l2.filter((e) => e.pr && sameText(e.repo ?? t.repo, t.repo)).map((e) => e.pr)).filter((p) => p.merged_at),
+      // The branch of a task is safe by its own check (pushed, or merged): a commit in it is not lost with a side branch.
+      ownTip: waiveEmpty ? tip : null,
+      byCommit: (sha) => findPullRequestsByCommit(deps, t.repo, sha),
+      byBranch: async (b) => findPullRequests(deps, t.repo, owner, await remoteBranchOf(git, t.base, b)),
+      env: GIT_ENV,
+    });
+  }
+  const coveredSide = (b) => sides.get(b)?.covered === true;
+
+  // Without that judgement a worked branch has no waiver: its commits are on a remote branch, or it is a problem.
+  const workedUnpushed = [];
+  const otherBranches = [];
+  for (const w of worked) {
+    const u = coveredSide(w.branch) ? { count: 0 } : await unpushedOf(git, t.base, w.tip);
+    const j = sides.get(w.branch);
+    if (u.error) workedUnpushed.push(`${w.branch}: ${u.error}`);
+    else if (u.count > 0) workedUnpushed.push(`${w.branch} has ${u.count} commit(s) on no remote branch${j ? `: ${uncoveredText(j, u.shas)}` : ''}`);
+    else otherBranches.push({ branch: w.branch, tip: w.tip });
+  }
+
   let byCommit = null;
-  if (unpushedCount > 0 && current !== t.branch && !mergedAt(head)) {
+  if (unpushedCount > 0 && current !== t.branch && !mergedAt(head) && !coveredSide(current)) {
     byCommit = await findPullRequestsByCommit(deps, t.repo, head);
   }
 
   let via = pushed ? 'pushed' : null;
   if (needsCurrent) {
-    if (mergedAt(head) || mergedIn(byCommit?.prs ?? [], head)) via = 'merged-pr';
+    if (mergedAt(head) || mergedIn(byCommit?.prs ?? [], head) || coveredSide(current)) via = 'merged-pr';
     else {
       problems.push(...unpushed);
       if (unpushedCount > 0) {
@@ -666,7 +705,8 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
           ? `${current} has ${unpushedCount} commit(s) not pushed to any remote branch and no merged pull request`
           : `HEAD is detached with ${unpushedCount} commit(s) not on any remote branch and no merged pull request`;
         const failed = byCommit?.error ? `, and the pull request lookup by commit ${head.slice(0, 7)} failed: ${byCommit.error.message ?? byCommit.error}` : '';
-        problems.push(`${subject}${failed}`);
+        const j = sides.get(current);
+        problems.push(`${subject}${failed}${j ? `: ${uncoveredText(j, unpushedShas)}` : ''}`);
       }
     }
   }
@@ -682,10 +722,11 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
   let pr = proof.pr;
   if (requireMerged && problems.length > 0 && workLeft === 0 && typeof readIssueRefs === 'function') {
     const held = [];
+    const coverOf = (b) => (coveredSide(b) ? { covered: true, prs: sides.get(b).prs } : {});
     if (tip) held.push({ branch: t.branch, tip, ownCommits });
-    if (current && current !== t.branch) held.push({ branch: current, tip: head });
+    if (current && current !== t.branch) held.push({ branch: current, tip: head, ...coverOf(current) });
     if (detached) held.push({ branch: 'HEAD (detached)', tip: head });
-    for (const w of worked) held.push({ branch: w.branch, tip: w.tip });
+    for (const w of worked) held.push({ branch: w.branch, tip: w.tip, ...coverOf(w.branch) });
     const ntl = await nothingToLose(deps, t, { readIssueRefs, held, defaultBranch, known: found.concat(byCommit?.prs ?? []) });
     if (ntl.problems.length === 0) {
       problems.length = 0;
@@ -700,7 +741,7 @@ export async function safetyCheck(deps, t, o, { requireMerged = false, requireCl
     }
   }
   return {
-    safe: problems.length === 0, problems, via, head, tip, remoteBranch: proof.pushedBranch, pr, proofs, provenTip: provenTip ?? (waiveEmpty && tip && !ownCommits ? tip : null), otherBranches, current, cwd, submodules,
+    safe: problems.length === 0, problems, via, head, tip, remoteBranch: proof.pushedBranch, pr, proofs, provenTip: provenTip ?? (waiveEmpty && tip && !ownCommits ? tip : null), otherBranches, sides: [...sides.values()], current, cwd, submodules,
     // The branch the worktree has checked out when it is not the issue (or task) branch; null on the branch itself or a detached HEAD.
     checkedOutBranch: current && current !== t.branch ? { branch: current, tip: head } : null,
   };
@@ -899,7 +940,11 @@ export function deleteHookFile(stateDir, key, t) {
  * A result after the check also carries `checkedOutBranch`: {branch, tip, kept} when the branch checked out in the worktree is
  * not the issue (or task) branch, else null. `kept` is true or false once the worktree step ran (the branch is still, or no
  * longer, in the base clone, read after the removal; also set on a half-removed result), and null before that. The coordinator
- * does not delete this branch; `claude rm` may, and `kept` reports what happened.
+ * does not delete this branch without `judgeSides`; `claude rm` may, and `kept` reports what happened.
+ * `judgeSides` (default false; `wrap` sets it) judges the side branches in the check (see safetyCheck) and deletes the covered
+ * ones with `-D` once the worktree is gone, a half-removed one included when git no longer lists it. `deletedBranches`
+ * ([{branch, tip, proof, prs}], see deleteSideBranches) lists them, and they leave `otherBranches`. With it, a `claude rm` that
+ * refuses the tip of a covered checked-out side branch as unpushed gets its `--discard-unpushed` value back once.
  * The 'failed' result for an unreadable claude agents list comes before the check and carries `pushedBranch` and `pr` as null
  * and `proofs` as `[]`.
  * `deleteWithProof` (default false) lets the branch step use `-D` on the merge proof of the last check (`provenTip`), and adds
@@ -925,7 +970,7 @@ export function deleteHookFile(stateDir, key, t) {
  * `removalAttempts` (1 to BUSY_ATTEMPTS) is the number of removal attempts; it is on the 'removed', 'branch-kept' and
  * 'half-removed' results. `attempts` still counts the `claude rm` calls.
  */
-export async function removeWorktree(deps, { claims, key, reposDir, discard = false, requireMerged = false, requireClosing = false, closingPrs = [], readClosingPrs, readIssueRefs, defaultBranch, branchRecord: br, stateDir, deleteWithProof = false, consentProvenTip = false }) {
+export async function removeWorktree(deps, { claims, key, reposDir, discard = false, requireMerged = false, requireClosing = false, closingPrs = [], readClosingPrs, readIssueRefs, defaultBranch, branchRecord: br, stateDir, deleteWithProof = false, consentProvenTip = false, judgeSides = false }) {
   const t = { ...target(reposDir, key), key };
   // The second safety check (a running session) reuses the first live reads instead of asking GitHub again.
   let liveRead = null;
@@ -940,13 +985,22 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
   const infoOf = (c) => ({
     pushedBranch: c.remoteBranch, pr: c.pr, proofs: c.proofs, otherBranches: c.otherBranches,
     checkedOutBranch: c.checkedOutBranch ? { ...c.checkedOutBranch, kept: null } : null,
+    ...(judgeSides ? { deletedBranches: [] } : {}),
   });
-  // Observed after the removal: whether the checked-out branch is still in the base clone. The coordinator deletes nothing here.
+  // Observed after the removal: whether the checked-out branch is still in the base clone.
   const withKept = async () => {
     const co = info.checkedOutBranch;
     if (!co) return info;
     const v = await deps.git.run(['rev-parse', '--verify', '--quiet', `refs/heads/${co.branch}`], { cwd: t.base });
     return { ...info, checkedOutBranch: { ...co, kept: v.code === 0 } };
+  };
+  // Once the worktree is gone: delete the covered side branches, and list them in `deletedBranches` instead of `otherBranches`.
+  const dropSides = async (check, notes) => {
+    if (!judgeSides || !check.safe) return;
+    const r = await deleteSideBranches({ git: (args, cwd) => deps.git.run(args, { cwd }), base: t.base, judged: check.sides ?? [] });
+    notes.push(...r.notes);
+    const gone = new Set(r.deleted.map((d) => d.branch));
+    info = { ...info, otherBranches: info.otherBranches.filter((b) => !gone.has(b.branch)), deletedBranches: r.deleted };
   };
   let recorded = null;
   const rec = () => (recorded ? { branchRecord: recorded } : {});
@@ -969,7 +1023,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
     }
   }
   if (o.folder.unsafe) return refuse({ reason: o.folder.unsafe });
-  const check = await safetyCheck(deps, t, o, { requireMerged, requireClosing, closingPrs, readClosingPrs: readOnce, readIssueRefs: refsOnce, defaultBranch, waiveEmpty });
+  const check = await safetyCheck(deps, t, o, { requireMerged, requireClosing, closingPrs, readClosingPrs: readOnce, readIssueRefs: refsOnce, defaultBranch, waiveEmpty, judgeSides });
   info = infoOf(check);
   if (!discard && !check.safe) {
     const hint = requireMerged ? 'merge the pull request first' : 'push the branch, or pass --discard';
@@ -1018,7 +1072,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
     }
     // A running session can commit between the check and the stop.
     if (!discard) {
-      const again = await safetyCheck(deps, t, o, { requireMerged, requireClosing, closingPrs, readClosingPrs: readOnce, readIssueRefs: refsOnce, defaultBranch, waiveEmpty });
+      const again = await safetyCheck(deps, t, o, { requireMerged, requireClosing, closingPrs, readClosingPrs: readOnce, readIssueRefs: refsOnce, defaultBranch, waiveEmpty, judgeSides });
       info = infoOf(again);
       latest = again;
       if (!again.safe) {
@@ -1066,6 +1120,22 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
       provenDiscard = res.code === 0;
       const number = (latest.proofs ?? []).find((p) => p.pr?.headSha === tip || p.pr?.head?.sha === tip)?.pr?.number ?? latest.pr?.number;
       notes.push(`claude rm read ${short7(tip)} as unpushed; it is the head of merged pull request ${number !== undefined ? `#${number}` : 'that proved the work'}, so wrap passed --discard-unpushed ${value} for that commit only`);
+    }
+  }
+
+  // The same consent for a covered side branch that is checked out (#120): the value must name its tip, which the check covered.
+  const side = (latest.sides ?? []).find((j) => j.covered && j.branch === latest.current && j.tip === latest.head);
+  if (judgeSides && latest.safe && side && !orphan && !discard && res.code !== 0 && res.code !== TIMED_OUT) {
+    const value = parseDiscardValue(output);
+    const sha = value?.split('@')[0] ?? '';
+    if (sha.length >= 7 && side.tip.startsWith(sha)) {
+      const again = await rmWithRetry(deps, id, { discardUnpushed: value });
+      res = again.res;
+      attempts += again.attempts;
+      output = `${res.stdout ?? ''}${res.stderr ?? ''}`.trim();
+      usedDiscard = true;
+      const by = side.prs.length > 0 ? `merged pull request ${side.prs.map((p) => `#${p.number}`).join(', ')}` : side.proof === 'default-branch' ? 'the default branch' : 'the task branch';
+      notes.push(`claude rm read ${short7(side.tip)} of the side branch ${side.branch} as unpushed; its work is in ${by}, so wrap passed --discard-unpushed ${value} for that commit only`);
     }
   }
 
@@ -1118,6 +1188,8 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
   }
   if (isHalf()) {
     setWtState(claims, lease, 'half-removed');
+    // A rerun cannot find the side branches once git no longer lists the worktree, because its reflog is gone.
+    if (!after.listed) await dropSides(latest, notes);
     return {
       status: 'half-removed', key, path: t.path, folder: t.path, attempts, removalAttempts, output, holders: holders.holders, holderSource: holders.source,
       hint: holdersHint(holders.holders, `gvt-fleet worktree finish ${key}`), notes, ...(await withKept()), ...rec(),
@@ -1150,6 +1222,7 @@ export async function removeWorktree(deps, { claims, key, reposDir, discard = fa
   setWtState(claims, lease, 'removed', { discardHead: null });
   const hookNote = deleteHookFile(stateDir, key, t);
   if (hookNote) notes.push(hookNote);
+  await dropSides(latest, notes);
   info = await withKept();
   if (branchKept) {
     // The worktree and the session are gone; only the branch is left. `finish` retries the branch step.

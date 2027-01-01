@@ -65,7 +65,8 @@ test('R195: wrap accepts the game-backend#353 shape: issue closed, referring pul
   assert.deepEqual(r.steps, { proof: 'proven', worktree: 'removed', branch: 'deleted', claim: 'released' });
   assert.equal(r.branchFlag, '-D', 'the issue branch tip is on origin/main, so the proof consents to -D');
   assert.deepEqual(r.proofs.map((p) => [p.branch, p.pr.number]).sort((a, b) => a[1] - b[1]), [[null, 439], ['fix-a', 444], ['fix-b', 464]]);
-  assert.deepEqual(r.otherBranches.map((b) => b.branch), ['fix-a']);
+  assert.deepEqual(r.otherBranches, []);
+  assert.deepEqual(r.deletedBranches.map((b) => b.branch).sort(), ['fix-a', 'fix-b']);
   assert.deepEqual(r.checkedOutBranch && { branch: r.checkedOutBranch.branch, tip: r.checkedOutBranch.tip }, { branch: 'fix-b', tip: s.tipB });
   assert.equal(fs.existsSync(s.wt), false);
   assert.equal(await branchExists(s), false);

@@ -1,8 +1,9 @@
 // `wrap`: prove the issue's work is merged, remove its worktree and branch, then release the claim.
 // It is built from the primitives of worktrees.mjs and claims.mjs. The claim is released last, and only after the
 // proof passed and the branch is gone or deleted. It never passes `discard` to anything, and it tells `finishWorktree` to ignore a discard consent left on the claim (`noDiscard`).
-// The one consent it passes is `consentProvenTip` (#142): claude rm's --discard-unpushed value, back to claude rm, only for the
-// issue-branch tip that a merged pull request has as its head (see removeWorktree and decision record 0026).
+// It passes one value back to claude rm, its --discard-unpushed, for two tips only: the issue-branch tip that a merged pull request
+// has as its head (`consentProvenTip`, #142, decision record 0026), and the tip of a checked-out side branch that the check
+// covered (`judgeSides`, decision record 0034). See removeWorktree.
 //
 // Every run observes the disk first and starts at the step that is still open, so a rerun after any stop is safe:
 //   A  live tree: a running session, a registered folder, or a folder with more than a lone .git file
@@ -79,7 +80,7 @@ async function closingProof(deps, t, closingPrs, readClosingPrs, { defaultBranch
 
 /**
  * Wrap one issue. Returns {status: 'wrapped'|'refused'|'half-removed'|'held'|'branch-kept'|'failed', key, nothing?, steps,
- * branchFlag?, noRemote?, pushedBranch, pr, proofs, otherBranches, problems?, reason?, holders?, holderSource?, hint?, branchRecord?, notes?}.
+ * branchFlag?, noRemote?, pushedBranch, pr, proofs, otherBranches, checkedOutBranch, deletedBranches, problems?, reason?, holders?, holderSource?, hint?, branchRecord?, notes?}.
  * `steps` is {proof: 'proven'|'earlier'|'refused'|'not-required'|'not-run' ('not-required' only for a task, see wrapTask), worktree: 'removed'|'gone'|'half-removed'|'held'|'refused'|'failed'|'not-run',
  * branch: 'deleted'|'gone'|'kept'|'not-run', claim: 'released'|'released-earlier'|'failed'|'not-run'}.
  * args: {claims, cache, config, clock, closingPrs, key, reposDir, defaultBranch, branchRecord?, stateDir?}
@@ -134,7 +135,7 @@ const TASK_POLICY = {
 /**
  * Wrap one task worker (key `owner/name@slug.YYYYMMDD.n`). Same result as wrapIssue, with `steps.proof` always `not-required`.
  * A task wrote nothing when it has no uncommitted changes, its branch is absent or has no commits of its own, and every other
- * branch it checked out is on a remote; a task that committed must have pushed. The release makes no GitHub call and nothing
+ * branch it checked out is on a remote or covered (judgeSideBranches); a task that committed must have pushed. The release makes no GitHub call and nothing
  * is written to config/branches.json. Takes the same args as wrapIssue; `closingPrs`, `readClosingPrs` and `branchRecord` are ignored.
  */
 export function wrapTask(deps, a) {
@@ -162,7 +163,7 @@ export async function wrapWorker(deps, a, policy) {
   // released row, the newest row (a failed claim) gives the time.
   const notBefore = (lease ?? claims.listLeases().filter((l) => l.key === key).at(-1))?.claimedAt ?? null;
   const steps = { proof: proofRequired ? 'not-run' : NOT_REQUIRED, worktree: 'not-run', branch: 'not-run', claim: 'not-run' };
-  let info = { pushedBranch: null, pr: null, proofs: [], otherBranches: [], checkedOutBranch: null };
+  let info = { pushedBranch: null, pr: null, proofs: [], otherBranches: [], checkedOutBranch: null, deletedBranches: [] };
   const extras = {};
   const out = (status, more = {}) => ({ status, key, steps: { ...steps }, ...info, ...extras, ...more });
   const refuseProof = (problems) => {
@@ -206,7 +207,7 @@ export async function wrapWorker(deps, a, policy) {
     }
   } else if (cls !== 'A') {
     const check = await safetyCheck(deps, t, o, { requireMerged, requireClosing, closingPrs, readClosingPrs, readIssueRefs, defaultBranch, leftoverFolder: true, waiveEmpty });
-    info = { pushedBranch: check.remoteBranch, pr: check.pr, proofs: check.proofs, otherBranches: check.otherBranches, checkedOutBranch: null };
+    info = { pushedBranch: check.remoteBranch, pr: check.pr, proofs: check.proofs, otherBranches: check.otherBranches, checkedOutBranch: null, deletedBranches: [] };
     if (!check.safe) return refuseProof(check.problems);
     steps.proof = proofRequired ? 'proven' : NOT_REQUIRED;
     provenTip = check.provenTip;
@@ -220,10 +221,10 @@ export async function wrapWorker(deps, a, policy) {
 
   // Steps 3 and 4: the worktree and the branch, inside the primitive.
   if (cls === 'A') {
-    const r = await removeWorktree(deps, { claims, key, reposDir, requireMerged, requireClosing, closingPrs, readClosingPrs, readIssueRefs, defaultBranch, branchRecord, stateDir, deleteWithProof: true, consentProvenTip: requireMerged });
+    const r = await removeWorktree(deps, { claims, key, reposDir, requireMerged, requireClosing, closingPrs, readClosingPrs, readIssueRefs, defaultBranch, branchRecord, stateDir, deleteWithProof: true, consentProvenTip: requireMerged, judgeSides: true });
     info = {
       pushedBranch: r.pushedBranch ?? null, pr: r.pr ?? null, proofs: r.proofs?.length ? r.proofs : info.proofs, otherBranches: r.otherBranches ?? [],
-      checkedOutBranch: r.checkedOutBranch ?? null,
+      checkedOutBranch: r.checkedOutBranch ?? null, deletedBranches: r.deletedBranches ?? [],
     };
     if (r.branchRecord) extras.branchRecord = r.branchRecord;
     if (r.notes?.length) extras.notes = r.notes;

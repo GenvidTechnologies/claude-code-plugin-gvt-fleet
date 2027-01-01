@@ -11,6 +11,7 @@ status: stable
 - **Date:** 2026-11-28
 - **Issue:** #142
 - **Amends:** [0011](0011-prove-the-issues-work-and-wrap-up-in-one-command.md)
+- **Amended by:** [0034](0034-judge-and-delete-the-side-branches-of-a-worker-commit-by-commit.md)
 
 ## Context
 

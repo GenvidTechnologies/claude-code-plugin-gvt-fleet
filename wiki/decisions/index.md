@@ -45,3 +45,4 @@ The decision records of this plugin and of the gvt-fleet CLI that it ships, in M
 - [0031](0031-ship-the-workspaces-wrap-and-grooming-helpers-as-plugin-skill-scripts.md) - Ship the workspace's wrap and grooming helpers as plugin skill scripts
 - [0032](0032-wrap-an-issue-that-stays-open-on-the-coachs-word.md) - Wrap an issue that stays open on the coach's word
 - [0033](0033-tell-a-live-session-by-its-process-and-find-its-copies-by-folder.md) - Tell a live session by its process, and find its copies by folder
+- [0034](0034-judge-and-delete-the-side-branches-of-a-worker-commit-by-commit.md) - Judge and delete the side branches of a worker commit by commit

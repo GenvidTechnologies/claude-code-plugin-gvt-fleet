@@ -607,7 +607,7 @@ test('R111: wrap --json carries status, steps, problems, reason, holders, hint, 
   const merged = await worktreeSandbox(t, { closing: true, pr: (head) => ({ data: [{ number: 12, state: 'closed', merged_at: MERGED_AT, head: { sha: head }, base: { ref: 'main' } }] }) });
   assert.equal(await wrapCommand(merged.ctx, ['app#1']), 0, merged.err.join('\n'));
   const wrapped = parse(merged.out, 'wrap wrapped');
-  assertKeys(wrapped, { status: 'string', steps: 'object', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object', workspaceUpdate: 'null|object' }, 'wrap wrapped');
+  assertKeys(wrapped, { status: 'string', steps: 'object', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object', deletedBranches: 'array', workspaceUpdate: 'null|object' }, 'wrap wrapped');
   assert.equal(wrapped.status, 'wrapped');
   assert.equal(wrapped.workspaceUpdate, null, 'acme/app is not the workspace repository');
   assertKeys(wrapped.steps, STEPS, 'wrap wrapped.steps');
@@ -620,7 +620,7 @@ test('R111: wrap --json carries status, steps, problems, reason, holders, hint, 
   const open = await worktreeSandbox(t, { pr: (head) => ({ data: [{ number: 12, state: 'open', merged_at: null, head: { sha: head } }] }) });
   assert.equal(await wrapCommand(open.ctx, ['app#1']), 1);
   const refused = parse(open.out, 'wrap refused');
-  assertKeys(refused, { status: 'string', steps: 'object', problems: 'array', reason: 'string', hint: 'string', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object' }, 'wrap refused');
+  assertKeys(refused, { status: 'string', steps: 'object', problems: 'array', reason: 'string', hint: 'string', pushedBranch: 'string', pr: 'object', proofs: 'array', otherBranches: 'array', checkedOutBranch: 'null|object', deletedBranches: 'array' }, 'wrap refused');
   assert.equal(refused.status, 'refused');
   assert.ok(refused.problems.length > 0 && refused.problems.every((p) => typeof p === 'string'));
   assertKeys(refused.steps, STEPS, 'wrap refused.steps');

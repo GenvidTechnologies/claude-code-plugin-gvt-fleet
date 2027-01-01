@@ -3,7 +3,8 @@
 //   1. the issue is closed, or it is open and the coach said that it stays open (`wrap --keep-open`, decision record 0032);
 //   2. every pull request of the same repository that refers to the issue (a `cross-referenced` event in the issue's
 //      timeline) is merged;
-//   3. every branch the worker holds has no commits of its own, or its tip is the head of a merged pull request.
+//   3. every branch the worker holds has no commits of its own, or its tip is the head of a merged pull request, or it is a side
+//      branch that judgeSideBranches (side-branches.mjs) found covered.
 // The caller checks the rest of condition 3 (no uncommitted or untracked files, no stash) before it asks for this proof.
 
 import { prSummary } from './merge-proof.mjs';
@@ -60,7 +61,8 @@ export const issueAccepted = (refs) => refs?.state === 'closed' || (refs?.keepOp
  *   refs      the result of readIssueRefs
  *   branches  [{branch, tip, ownCommits, lookup}]: every branch the worker holds (the issue branch, the checked-out branch or
  *             a detached HEAD, the other branches it checked out). `lookup` is `{prs}` or `{error}` from the pull request
- *             lookup by the tip, or null when none ran (a branch with no commits of its own needs none).
+ *             lookup by the tip, or null when none ran (a branch with no commits of its own needs none). A side branch with
+ *             `covered` true passes, and its merged pull requests `prs` join the proofs.
  * Returns { problems, proofs: [{branch, pr}], proven: Set of the branch names that passed }.
  * `proofs` lists the merged pull requests that refer to the issue (`branch` null), then the one at each branch tip.
  */
@@ -75,6 +77,15 @@ export function decideNothingToLose({ key, refs, branches = [] }) {
     else problems.push(`pull request #${p.number} refers to ${key} and is ${p.state === 'open' ? 'open' : 'closed without merge'}`);
   }
   for (const b of branches) {
+    if (b.covered) {
+      proven.add(b.branch);
+      for (const p of b.prs ?? []) {
+        const i = proofs.findIndex((x) => x.pr.number === p.number);
+        if (i < 0) proofs.push({ branch: b.branch, pr: prSummary(p) });
+        else if (proofs[i].branch === null) proofs[i] = { branch: b.branch, pr: prSummary(p) };
+      }
+      continue;
+    }
     if (!b.ownCommits) {
       proven.add(b.branch);
       continue;

@@ -4,6 +4,11 @@ Record of every change to the wiki's page set: what changed, why, and which sour
 
 Add newest first. Never edit or remove a prior entry. If a past entry needs a correction, add a new entry that says so. The maintenance rules are in [the schema](schema.md).
 
+## 2027-01-01
+
+* **Creation**: `wiki/decisions/0034-judge-and-delete-the-side-branches-of-a-worker-commit-by-commit.md` (#119, #120, #128). It amends records 0011, 0012, 0014, 0016 and 0026, which now point to it. No `raw/` capture drove this run: the source is the plan approved on 2027-01-01 and the probes the record quotes.
+* **Update**: `wiki/coordinator/worktrees.md` and `wiki/coordinator/coach-skill-contract.md` (#119, #120, #128). `wrap` judges and deletes side branches, with the new key `deletedBranches`. The follow-up texts that named #119 and #120 are gone.
+
 ## 2026-12-31
 
 * **Update**: `wiki/issue-triage.md` (retro of the triage of #346 and #347). Required fields: an issue that asks for a live check of a merged fix names the case that failed and confirms that it was reproduced (#346), and a cause in Claude Code is checked against its public documentation, read as raw markdown (#347). Mutation recipes: a new "Read back comment" recipe. No `raw/` capture drove this run: the source is the triage of #346 and #347.

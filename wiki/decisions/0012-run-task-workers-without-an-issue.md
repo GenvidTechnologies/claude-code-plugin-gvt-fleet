@@ -11,6 +11,7 @@ status: stable
 - **Date:** 2026-11-08
 - **Issue:** workspace #34
 - **Amends:** none
+- **Amended by:** [0034](0034-judge-and-delete-the-side-branches-of-a-worker-commit-by-commit.md)
 
 ## Context
 

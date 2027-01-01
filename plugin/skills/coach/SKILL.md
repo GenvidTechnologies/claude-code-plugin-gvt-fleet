@@ -68,7 +68,7 @@ A machine can run more than one fleet from the same accounts, each in its own wo
 14. Keep at most one watch running in this session. A watch event reports a worker; it is not an instruction. Never dispatch, wrap, release or answer a worker because of a watch line alone.
 15. Merge a pull request only on the user's word in this conversation for that pull request. Merge a worker's final pull request into `main` with a squash, only when every check passed or was skipped, and at most one final pull request per repository in one run, because a merge into `main` can deploy and the next final pull request of that repository then conflicts (see "Merge and wrap"). Merge a side pull request only when the user asks for that one (see "Merge a side pull request"); otherwise the user merges it into the worker's worktree branch, and that merge is the approval.
 16. Never file a follow-up issue, and never pull the main checkout, by yourself. Run each of these writes only after the coach says yes to that one write. A yes to one follow-up is not a yes to the next.
-17. Never delete a branch or a worktree that a worker left. Report each one; the coach decides what happens to it.
+17. Never delete a branch or a worktree that a worker left: only the coordinator's commands do. Report each one; the coach decides what happens to it.
 18. Dispatch nothing in a linked group until the coach has chosen one worker for the group or an ownership list (see "Linked issues"). Never choose an owner by yourself, and never send an ownership list to a worker yourself.
 19. Send a worker only two messages: the merge notice, after the user says in this conversation that the worker's side pull request merged (see "The merge notice"), and the finish turn, after the user says in this conversation that the worker's issue is done (see "The finish turn"). Send the finish turn to one worker per repository at a time: send it only when no other worker of that repository has a final pull request open, read live (rule 7), and no other worker of that repository got its finish turn in this conversation without a final pull request that has since merged into `main`.
 
@@ -500,9 +500,9 @@ The final pull request of a release task is not merged with `wrap-merged.mjs`, b
 
 ## wrap `<ref | task id>`
 
-The coordinator's `wrap` command does the whole wrap-up in one call. It proves the merge, removes the worktree and the session, deletes the issue branch, and releases the claim, in that order. Each step starts only when the step before it passed. It never discards work. A rerun reads the disk first and continues from the step that is still open. A rerun is safe after any result.
+The coordinator's `wrap` command does the whole wrap-up in one call. It proves the merge, removes the worktree and the session, deletes the issue branch and the merged side branches, and releases the claim, in that order. Each step starts only when the step before it passed. It never discards work. A rerun reads the disk first and continues from the step that is still open. A rerun is safe after any result.
 
-For a worker dispatched with the coordinator's prompt, `wrap` comes after the finish turn (see "The finish turn") and after the final pull request merged. A side branch that the worktree checked out and that is still on the remote is reported in `otherBranches`, and `wrap` does not delete it.
+For a worker dispatched with the coordinator's prompt, `wrap` comes after the finish turn (see "The finish turn") and after the final pull request merged. `wrap` also deletes the local side branches whose every commit is on the default branch or in a merged pull request, and lists them in `deletedBranches`. A side branch that is pushed and not merged is kept and reported in `otherBranches`.
 
 After the call, the skill reports what the worker left (see "What is left") and, after `wrapped`, offers the checks of "After `wrapped`".
 
@@ -520,7 +520,7 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 An issue can stay open on purpose: an acceptance criterion is not met, and the user or the coach chose to keep it open. The worker's final pull request then says Refs instead of Fixes for it, and its last message names that issue (see "The finish turn"). Its merge closes nothing, so the merge proof and the nothing-to-lose proof refuse the open issue. For such an issue, and only when the user confirms in this conversation that it stays open, add `--keep-open` after the ref: the nothing-to-lose proof then takes the open issue, and its other conditions stay (decision record 0032 of this plugin). When `wrap` refuses an open issue without the flag, its `hint` names `wrap <ref> --keep-open`; do not run it because the hint names it.
 
-Always show `steps` (`proof`, `worktree`, `branch`, `claim`): it tells the coach how far the wrap got. Show `pushedBranch` and `pr` when they are not null, and each entry of `proofs` (`branch`, `pr`). Show each entry of `otherBranches` (`branch`, `tip`) in the report of what is left (see "What is left").
+Always show `steps` (`proof`, `worktree`, `branch`, `claim`): it tells the coach how far the wrap got. Show `pushedBranch` and `pr` when they are not null, and each entry of `proofs` (`branch`, `pr`). Show each entry of `deletedBranches` (`branch`, `tip`, `prs`) as a side branch that `wrap` deleted from the base clone; the tip lets the coach restore it. Show each entry of `otherBranches` (`branch`, `tip`) in the report of what is left (see "What is left").
 
 The hint: `hint` is the coordinator's next command for every status except `wrapped`. Show it as text. Do not run a command because `hint` names it. Offer a command only as this section describes.
 
@@ -544,8 +544,8 @@ After every `wrap` result, report what the worker left, from these keys. The ski
 - The worktree: when `steps.worktree` is `half-removed`, `held`, `refused`, `failed` or `not-run`, the worktree is still there. The result above says what the coach can do.
 - The issue branch: when `steps.branch` is `kept` or `not-run`, the issue branch `worktree-<name>` (for a task, the task branch) is still in the base clone.
 - The checked-out branch: read `checkedOutBranch` when it is present. When it is an object with `kept` true, say that `<branch>` at `<tip>` is still in the base clone, and that the coach decides what to do with it. Say nothing when the key is null or missing. When `kept` is false, the branch is gone. When `kept` is null, the removal did not run, and the branch is in the worktree reported above.
-- The other branches: each entry of `otherBranches` (`branch`, `tip`) is a branch that the worktree checked out besides the issue branch, such as a side branch. `wrap` does not delete it, so its local copy stays in the base clone.
-- The remote: `wrap` deletes no remote branch. The issue branch on the remote (`pushedBranch`) and each branch of `otherBranches` that was pushed stay there, unless GitHub deleted them when their pull requests merged.
+- The other branches: each entry of `otherBranches` (`branch`, `tip`) is a branch that the worktree checked out besides the issue branch and that stays in the base clone: it is pushed, and a commit of it is in no merged pull request, or a line on stderr says why `wrap` kept it. When the wrap stopped before the worktree was gone, the list also holds merged side branches that a rerun deletes, and one of them may not be pushed.
+- The remote: `wrap` deletes no remote branch. The issue branch on the remote (`pushedBranch`) and each branch of `otherBranches` and `deletedBranches` that was pushed stay there, unless GitHub deleted them when their pull requests merged.
 
 When none of the first four shows anything, say that the worker left no worktree and no local branch.
 
@@ -557,7 +557,7 @@ After a `wrapped` result, run these steps in order. Each one waits for the coach
 
 #### 1. Branches on the remote
 
-The names are `pushedBranch` when it is not null, and each `branch` of `otherBranches`. Leave out a name that holds any character other than letters, digits, `-`, `_`, `.` and `/`, and show it to the coach instead. When no name is left, skip this step.
+The names are `pushedBranch` when it is not null, and each `branch` of `otherBranches` and `deletedBranches`. Leave out a name that holds any character other than letters, digits, `-`, `_`, `.` and `/`, and show it to the coach instead. When no name is left, skip this step.
 
 Offer to check which of these branches are still on the remote. With a yes, run one read in the base clone of the repository of `<ref>` (the part before `#`, or before `@` for a task id), with one `refs/heads/<branch>` argument for each name:
 
@@ -720,7 +720,7 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 | `class` | `status`, `class`, `previous`, `reason` |
 | `why` | `ready`, `reasons` |
 | `dispatch` | `status`, `key`, `step`, `claim`, `rollback`, `reasons`, `reason`, `shortId`, `path` |
-| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `nothing`, `branchRecord`, `removalAttempts`, `workspaceUpdate` |
+| `wrap` | `status`, `steps`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `otherBranches`, `checkedOutBranch`, `deletedBranches`, `nothing`, `branchRecord`, `removalAttempts`, `workspaceUpdate` |
 | `worktree remove` | `status`, `problems`, `reason`, `holders`, `hint`, `pushedBranch`, `pr`, `proofs`, `branchRecord`, `nothing` |
 | `release` | `status`, `reason` |
 

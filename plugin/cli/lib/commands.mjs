@@ -1142,6 +1142,7 @@ function reportWrap(ctx, r) {
     pr: r.pr?.number ?? null,
     proofs: (r.proofs ?? []).map((p) => p.pr?.number ?? null),
     branchFlag: r.branchFlag ?? null,
+    deletedBranches: (r.deletedBranches ?? []).map((b) => ({ branch: b.branch, tip: b.tip })),
     branchRecord: { recorded: r.branchRecord?.recorded ?? null },
   });
   const ok = r.status === 'wrapped';
@@ -1157,6 +1158,7 @@ function reportWrap(ctx, r) {
   for (const n of r.notes ?? []) ctx.err(`${r.key}: ${n}`);
   if (r.branchRecord?.warning) ctx.err(`${r.key}: ${r.branchRecord.warning}`);
   if (r.branchRecord?.recorded || r.branchRecord?.dropped) ctx.err(`${r.key}: config/branches.json changed; commit it`);
+  for (const b of r.deletedBranches ?? []) ctx.err(`${r.key}: deleted the side branch ${b.branch} at ${b.tip}`);
   const updateLine = workspaceUpdateLine(r.workspaceUpdate);
   if (updateLine) ctx.err(`${r.key}: ${updateLine}`);
   const steps = Object.entries(r.steps).map(([k, v]) => `${k} ${v}`).join(', ');

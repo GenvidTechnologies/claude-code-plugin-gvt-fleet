@@ -7,6 +7,12 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **`wrap` deletes the side branches of a worker when their work is merged.** It judges every branch the worktree checked out, besides the issue or task branch, commit by commit. A branch is deleted from the base clone when each commit is on the default branch, in the head of a merged pull request, or has the same diff as a commit there, as a cherry-pick or a rebase gives. Before, `wrap` kept every side branch, and refused one whose remote branch GitHub had deleted or whose commit had merged under another hash. A pushed side branch that is not merged is still kept and listed in `otherBranches`, and one with a commit that is neither pushed nor merged still refuses the wrap; the problem now names the commit and the checks that failed. This holds for issue and task workers. No remote branch is deleted, and `worktree remove` does not change (#119, #120, #128).
+  - **Consumers:** the new `wrap` key `deletedBranches` lists what was deleted. The contract number does not change.
+- **`wrap` finishes a worker that ends on a merged side branch.** When `claude rm` refuses the tip of that branch as unpushed, `wrap` passes the `--discard-unpushed` value back for that commit only, as it does for the issue branch (#120).
+
 ## [0.13.0] - 2026-12-31
 
 ### Fixed

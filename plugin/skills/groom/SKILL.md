@@ -328,7 +328,7 @@ The script takes `<after-promote|next-only> <owner/name> <slug>`, and optional `
    - `next-only`: a Now runs, no promote ran today and the project has no Next iteration. The worker does "Propose and set the Next goal" and "Report" only.
 2. Run the script with no `--apply`. It reads `iteration list` and `status` through the CLI, and reads the Now items and, for `after-promote`, the old Now items from the project side. Without `--project`, it covers every project that fits the mode and names each other project on stderr as `skipped <project>: <why>`. With `--project`, it covers that project and refuses when it does not fit. When no project fits, it prints `REFUSED: no project fits <mode>` and exits 1, and writes and dispatches nothing. A usage error exits 64 before any CLI call.
 3. The dry run writes no file. It prints `prompt:`, the prompt, and `command: gvt-fleet dispatch --task …`. Show the prompt to the user. It states which sections the worker runs and no others, and that the worker:
-   - asks the user once for each batch of writes, and writes only what the user approved;
+   - asks the user once for each batch of writes, in its last message for the coach, and writes only what the user approved;
    - never dispatches a worker of an issue and never runs `iteration promote`, and names a Now issue that has no worker in its report, for the coach to start;
    - writes no private name in a public repository;
    - runs the retro, puts its changes in side pull requests that the user merges, then opens one final pull request into `main` that the coach merges.

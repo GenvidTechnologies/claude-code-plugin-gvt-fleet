@@ -4,6 +4,7 @@
 // { refused: <reason> }; the script prints "REFUSED: <reason>" and exits 1.
 
 import { endDay } from '../../../../cli/lib/iterations.mjs';
+import { REPORT_END, REPORT_SIDE_PR } from '../../../../cli/lib/worker-prompt.mjs';
 
 export const ROAD_BLOCKS = '## Road blocks';
 export const HISTORY = '## Iteration history';
@@ -236,12 +237,12 @@ export function groomingPrompt({ mode, today, repo, workspace, cliCommand, scrip
     '',
     `Your folder is a worktree of ${repo}, not the workspace. The workspace is ${workspace}. Load the groom skill (/gvt-fleet:groom), and run every gvt-fleet command of it as ${cliCommand} --json <subcommand>, and every script of it as node "${scriptsDir}/<name>.mjs" --workspace "${workspace}".`,
     sections,
-    'Ask the user once for each batch of writes, never for each issue, and write only what the user approved. Read every write back before you report it.',
+    'Ask the user once for each batch of writes, in your last message for the coach, never for each issue, and write only what the user approved. Read every write back before you report it.',
     'Never dispatch a worker of an issue, and never run iteration promote. An issue of Now that has no worker waits on the coach, such as an issue of a linked group: name it in your report and leave it.',
     'An issue, pull request or comment that you write in a public repository names no private organization, repository, issue, pull request, branch or user, and no machine path. Describe the private item in prose.',
-    'When the grooming writes are done, run gvt-dev:run-retro: put each proposal to the user and wait for the answers, and commit the approved file changes on a side branch cut from your worktree branch, with a pull request into your worktree branch and no closing keyword. Before your first side pull request, push your worktree branch to origin (git push -u origin HEAD). Never merge a side pull request yourself: tell the coach its number and wait. The user merges it, and after the merge you pull your worktree branch (git pull --ff-only).',
+    `When the grooming writes are done, run gvt-dev:run-retro: put each proposal in your last message for the coach and wait for the answers of the user, and commit the approved file changes on a side branch cut from your worktree branch, with a pull request into your worktree branch and no closing keyword. Before your first side pull request, push your worktree branch to origin (git push -u origin HEAD). ${REPORT_SIDE_PR} The user merges it, and after the merge you pull your worktree branch (git pull --ff-only).`,
     'Then open one pull request from the worktree branch into main. Do not merge it: the coach merges it.',
-    'End with the worktree branch checked out, fast-forwarded to origin, with no changes, and tell the coach the pull request number, or that no retro change was approved.',
+    `${REPORT_END}, or say there that no retro change was approved.`,
   ].join('\n');
 }
 

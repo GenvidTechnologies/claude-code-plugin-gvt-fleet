@@ -15,6 +15,7 @@ import {
 import { claimIssue, releaseClaim } from './claims.mjs';
 import { inspectClone } from './clones.mjs';
 import { matchSessions, pickSession } from './sessions.mjs';
+import { COACH_CHANNEL } from './worker-prompt.mjs';
 import { createWorktree, names, splitKey } from './worktrees.mjs';
 
 const SSH_SCP_RE = /^git@github\.com:([^/\s:]+)\/([^/\s]+?)(?:\.git)?\/?$/;
@@ -82,17 +83,18 @@ async function identityRefusal(git, opts) {
 
 /**
  * The first prompt of an issue worker when the caller gives none: one integration branch per worker, a side pull request
- * for each piece of work, a poll of each one, the retro, and a finish turn that opens the one final pull request into main.
+ * for each piece of work, a poll of each one, the coach as the one channel to the user (#330), the retro, and a finish turn that opens the one final pull request into main.
  * It holds no backtick, because the command reference quotes it in a code block, and it is one line.
  */
 export const defaultPrompt = (key) =>
   `Work on GitHub issue ${key}, with one integration branch. Your worktree branch, the branch checked out when this session starts, is your integration branch. Only it merges into main, through one final pull request. ` +
+  `${COACH_CHANNEL} ` +
   '1. Before you open your first side pull request, push your worktree branch to origin (git push -u origin HEAD), because a side pull request needs its base branch on GitHub. ' +
   '2. Do each piece of work on a side branch cut from your worktree branch, and open its pull request with your worktree branch as the base (gh pr create --base <your worktree branch>). The retro is one more side branch. Put no closing keyword in a side pull request. ' +
   '3. When a piece of work needs a side pull request that is not merged yet, cut its side branch from that side branch, not from your worktree branch, and keep your worktree branch as the base of its pull request. Start its body with Stacked on #<number of that pull request>, say which commits are new, and ask that the pull request it is stacked on merge first. When that side branch gets new commits, merge them into the stacked branch. ' +
   '4. When a side pull request is ready, start a background command that polls gh pr view <number> --json state about once a minute and ends when the state is MERGED or CLOSED. Then report the pull request in your own last message of the turn, end that message with its number (for example: Ready for review: #12), and wait for the poll to end or for a message from the coach that says it merged. Send no message to another session: the coach reads the end of your last message. ' +
   '5. Never merge a side pull request yourself. The user merges it into your worktree branch, and that merge is the approval. When the poll ends with MERGED, or the coach says that the pull request merged, stop the poll if it still runs, and fast-forward your local worktree branch to origin (git switch <your worktree branch>, then git pull --ff-only) before the next side branch, because that merge changes only the branch on origin. When the poll ends with CLOSED, say so in your last message and wait. ' +
-  '6. When the issue is done, run gvt-dev:run-retro and put each of its proposals to the user. When the user approves at least one, open a retro side pull request with them, as in step 4. After it merges, or when the user approves no proposal, stop and wait for the coach before your finish turn, and say in your last message which of the two applies. ' +
+  '6. When the issue is done, run gvt-dev:run-retro and put each of its proposals to the user, in your last message for the coach. When the user approves at least one, open a retro side pull request with them, as in step 4. After it merges, or when the user approves no proposal, stop and wait for the coach before your finish turn, and say in your last message which of the two applies. ' +
   `7. ${finishTurnBody(`Fixes ${key}`)}`;
 
 /**
@@ -120,7 +122,7 @@ export function finishTurnPrompt(refs, { retroPr } = {}) {
   if (retroPr !== undefined && !/^[1-9]\d*$/.test(String(retroPr))) throw new Error('finishTurnPrompt: retroPr must be a pull request number');
   const fixes = joinWords(refs.map((r) => `Fixes ${r}`));
   const retro = retroPr === undefined ? '' : ` The retro is done: its side pull request #${retroPr} is merged. Do not run it again.`;
-  return `Your last side pull request is merged. This is your finish turn.${retro} ${finishTurnBody(fixes)}`;
+  return `Your last side pull request is merged. This is your finish turn.${retro} ${finishTurnBody(fixes)} ${COACH_CHANNEL}`;
 }
 
 /** `a`, `a and b`, `a, b and c`. */
@@ -215,9 +217,10 @@ export async function dispatchIssue(deps, a) {
   return startWorker(deps, { ...a, prompt }, { key, t, ours, base, release: rollBack });
 }
 
-/** Appended to every task prompt: a task worker has no issue, so it must not write to the tracker on its own. */
+/** Appended to every task prompt: a task worker has no issue, so it must not write to the tracker on its own, and it asks through the coach. */
 export const TASK_RULE =
-  'There is no GitHub issue for this task. Do not write to the issue tracker (no new issues, comments, labels, assignees or closing) unless the coach approves that one write: ask, then wait for the answer. You may commit, push your branch and open a pull request.';
+  'There is no GitHub issue for this task. Do not write to the issue tracker (no new issues, comments, labels, assignees or closing) unless the coach approves that one write: ask, then wait for the answer. You may commit, push your branch and open a pull request. ' +
+  COACH_CHANNEL;
 
 export const defaultTaskPrompt = (slug, repo, key) => `Task ${slug} in ${repo} (${key}).`;
 

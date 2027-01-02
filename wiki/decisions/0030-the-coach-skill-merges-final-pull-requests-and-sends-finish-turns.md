@@ -10,6 +10,7 @@ status: stable
 - **Status:** accepted
 - **Date:** 2026-12-04
 - **Issue:** #253
+- **Amended by:** [0035](0035-the-coach-session-is-the-one-channel-between-the-user-and-a-worker.md)
 
 ## Context
 

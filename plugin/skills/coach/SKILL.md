@@ -1,6 +1,6 @@
 ---
 name: coach
-description: Runs the coach's overview of a gvt-fleet workspace (workers that need you, wrap-up candidates, Now issues, untriaged issues per repository, Next counts), keeps a watch on the running workers so that a worker that starts to wait reaches the coach as an event, offers a triage pass over the repositories the coach picks, lists or sets an issue's class when the coach asks, dispatches one issue the coach names (after it checks the issue's links to the running workers' issues and to the other issues named for dispatch, and the coach settles one worker or a versioned ownership list for a linked group; with the coordinator's prompt for one integration branch per worker, a poll of each side pull request, a retro before the finish turn and a finish turn, when the coach gives no prompt), tells a worker that its side pull request merged, and sends it its finish turn, when the user says so, reads a worker's last messages and the release status of the base clones, starts a task worker with no issue in a repository the coach names, starts a triage task or a release task in a repository the coach names, merges a pull request the user names, merges a worker's final pull request and wraps the worker on the user's word, and wraps up a finished worker or task, then reports the branches and worktree the worker left and offers to file its follow-ups and to pull the main checkout. Use only in a gvt-fleet workspace, when the coach types /gvt-fleet:coach, optionally with "dispatch <ref> [prompt]", "task <repo> <slug> [prompt]", "task <repo> triage <n,n,…>", "task <repo> release <vX.Y.Z> [notes]", "wrap <ref | task id> [<pr>]" or "merge <owner/name> <pr>".
+description: Runs the coach's overview of a gvt-fleet workspace (workers that need you, wrap-up candidates, Now issues, untriaged issues per repository, Next counts), keeps a watch on the running workers, until the user seems away, so that a worker that starts to wait reaches the coach as an event, shows one worker's question, commits and pull requests, passes the user's answer on to a worker once and unchanged, starts a direct session of the user with a worker, offers a triage pass over the repositories the coach picks, lists or sets an issue's class when the coach asks, dispatches one issue the coach names (after it checks the issue's links to the running workers' issues and to the other issues named for dispatch, and the coach settles one worker or a versioned ownership list for a linked group; with the coordinator's prompt for one integration branch per worker, a poll of each side pull request, a retro before the finish turn and a finish turn, when the coach gives no prompt), tells a worker that its side pull request merged, and sends it its finish turn, when the user says so, reads a worker's last messages and the release status of the base clones, starts a task worker with no issue in a repository the coach names, starts a triage task or a release task in a repository the coach names, merges a pull request the user names, merges a worker's final pull request and wraps the worker on the user's word, and wraps up a finished worker or task, then reports the branches and worktree the worker left and offers to file its follow-ups and to pull the main checkout. Use only in a gvt-fleet workspace, when the coach types /gvt-fleet:coach, optionally with "dispatch <ref> [prompt]", "task <repo> <slug> [prompt]", "task <repo> triage <n,n,…>", "task <repo> release <vX.Y.Z> [notes]", "show <ref | task id>", "direct <ref | task id>", "wrap <ref | task id> [<pr>]" or "merge <owner/name> <pr>".
 disable-model-invocation: true
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json check-config)
@@ -11,6 +11,7 @@ allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json why *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT_DIR}" --json watch *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/finish-turn.mjs" --workspace "${CLAUDE_PROJECT_DIR}" *)
+  - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/show-worker.mjs" --workspace "${CLAUDE_PROJECT_DIR}" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/worker-messages.mjs" *)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/release-status.mjs" --workspace "${CLAUDE_PROJECT_DIR}")
 ---
@@ -29,12 +30,14 @@ This skill drives the `gvt-fleet` coordinator for the coach. The coordinator is 
 - `wrap <ref | task id> [<pr>]`: remove a finished worker and release its claim. With a pull request number, merge that final pull request first (see "Merge and wrap").
 - `merge <owner/name> <pr>`: merge a pull request that the user names, such as a side pull request (see "Merge a side pull request").
 - `finish <ref> [<ref> …] [--retro <n>]`: send a worker its finish turn.
+- `show <ref | task id>`: show what one worker waits for and what it has done: its whole last message, its commits and its pull requests.
+- `direct <ref | task id>`: start a direct session, where the user works with one worker in the worker's own session.
 - `messages <shortId> [<n>]`: show a worker's last messages.
 - `releases [<owner/name> …]`: show, for each base clone, the last release tag and the commits since it.
 
 `<ref>` is `owner/name#N` or `short#N`. `<repo>` is `owner/name` or the short name of a managed repository. A task id is `owner/name@<slug>.<YYYYMMDD>.<n>` or `short@<slug>.<YYYYMMDD>.<n>`. The coordinator makes it when the task starts.
 
-Six read commands are pre-approved: `check-config`, `sync`, `status`, `ready` (with or without `--class`), `why` and `watch`. `watch` changes no lease and makes no GitHub call. The skill runs `watch` under the Monitor tool. The pre-approval is a Bash rule; if the session still asks before Monitor starts the command, the coach approves it. Three read-only scripts of this skill, in its `scripts/` folder, are pre-approved too: `finish-turn.mjs`, `worker-messages.mjs` and `release-status.mjs`. The rule for `release-status.mjs` names the form with no further argument, so that `--apply`, which fetches the tags of the base clones, and a repository argument ask the coach first. The two merge scripts, `merge-when-green.mjs` and `wrap-merged.mjs`, and the two dispatch scripts, `dispatch-triage.mjs` and `dispatch-release.mjs`, are not pre-approved: each writes with `--apply`, and a rule with a wildcard for the arguments would allow `--apply` too, so the coach gets a permission prompt for each call. Every other command asks the coach for permission. This is intended, because the other coordinator commands write. `class` is one of them: it writes to the repository's GitHub project. The triage pass also runs `cd`, `gh repo view` and `git status`, which read only but are not pre-approved. So does the link check before a dispatch, with `gh issue view`. The checks after `wrap` run `git ls-remote`, `git branch --show-current` and `gh repo view`, which read only, and `gh issue create` and `git pull`, which write. None of them is pre-approved. A prompt that the coach gives, an ownership list and a follow-up's title and body go to files under `${CLAUDE_PROJECT_DIR}/state/prompts/`, which the skill writes with the Write tool, so that no free text goes on a Bash line.
+Six read commands are pre-approved: `check-config`, `sync`, `status`, `ready` (with or without `--class`), `why` and `watch`. `watch` changes no lease and makes no GitHub call. The skill runs `watch` under the Monitor tool. The pre-approval is a Bash rule; if the session still asks before Monitor starts the command, the coach approves it. Four read-only scripts of this skill, in its `scripts/` folder, are pre-approved too: `finish-turn.mjs`, `show-worker.mjs`, `worker-messages.mjs` and `release-status.mjs`. The rule for `release-status.mjs` names the form with no further argument, so that `--apply`, which fetches the tags of the base clones, and a repository argument ask the coach first. The two merge scripts, `merge-when-green.mjs` and `wrap-merged.mjs`, and the two dispatch scripts, `dispatch-triage.mjs` and `dispatch-release.mjs`, are not pre-approved: each writes with `--apply`, and a rule with a wildcard for the arguments would allow `--apply` too, so the coach gets a permission prompt for each call. Every other command asks the coach for permission. This is intended, because the other coordinator commands write. `class` is one of them: it writes to the repository's GitHub project. The triage pass also runs `cd`, `gh repo view` and `git status`, which read only but are not pre-approved. So does the link check before a dispatch, with `gh issue view`. The checks after `wrap` run `git ls-remote`, `git branch --show-current` and `gh repo view`, which read only, and `gh issue create` and `git pull`, which write. None of them is pre-approved. A prompt that the coach gives, an ownership list and a follow-up's title and body go to files under `${CLAUDE_PROJECT_DIR}/state/prompts/`, which the skill writes with the Write tool, so that no free text goes on a Bash line.
 
 ## Command form
 
@@ -69,8 +72,17 @@ A machine can run more than one fleet from the same accounts, each in its own wo
 15. Merge a pull request only on the user's word in this conversation for that pull request. Merge a worker's final pull request into `main` with a squash, only when every check passed or was skipped, and at most one final pull request per repository in one run, because a merge into `main` can deploy and the next final pull request of that repository then conflicts (see "Merge and wrap"). Merge a side pull request only when the user asks for that one (see "Merge a side pull request"); otherwise the user merges it into the worker's worktree branch, and that merge is the approval.
 16. Never file a follow-up issue, and never pull the main checkout, by yourself. Run each of these writes only after the coach says yes to that one write. A yes to one follow-up is not a yes to the next.
 17. Never delete a branch or a worktree that a worker left: only the coordinator's commands do. Report each one; the coach decides what happens to it.
-18. Dispatch nothing in a linked group until the coach has chosen one worker for the group or an ownership list (see "Linked issues"). Never choose an owner by yourself, and never send an ownership list to a worker yourself.
-19. Send a worker only two messages: the merge notice, after the user says in this conversation that the worker's side pull request merged (see "The merge notice"), and the finish turn, after the user says in this conversation that the worker's issue is done (see "The finish turn"). Send the finish turn to one worker per repository at a time: send it only when no other worker of that repository has a final pull request open, read live (rule 7), and no other worker of that repository got its finish turn in this conversation without a final pull request that has since merged into `main`.
+18. Dispatch nothing in a linked group until the coach has chosen one worker for the group or an ownership list (see "Linked issues"). Never choose an owner by yourself. Send an ownership list, or a later version of it, to a worker only after the user confirmed that list (see "Later versions").
+19. Send a worker only these messages, each in the words that its section gives:
+    - the merge notice, after the user says in this conversation that the worker's side pull request merged (see "The merge notice");
+    - the finish turn, after the user says in this conversation that the worker's issue is done (see "The finish turn");
+    - a new version of an ownership list, after the user confirms it, and the group text, after the user chose the running worker for the group (see "Later versions");
+    - the user's answer to a wait of the worker (see "Pass on an answer");
+    - the text that starts a direct session, after the user asks for one (see "direct").
+
+    Send the finish turn to one worker per repository at a time: send it only when no other worker of that repository has a final pull request open, read live (rule 7), and no other worker of that repository got its finish turn in this conversation without a final pull request that has since merged into `main`.
+20. Never answer a worker for the user. Pass on only what the user said in this conversation for that wait, in the user's own words, at most once for each wait (see "Pass on an answer").
+21. Show each wait of a worker once, and ask each of your own questions once. Do not repeat a pending question at the end of each event report or each run. When the coach asks what is open, list it.
 
 ## Preflight
 
@@ -117,9 +129,9 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 - The rows are the entries of `workers` (issue workers) and of `tasks` (task workers). Keep the order of each array. `status` sorts each one `needs-you`, then `rate-limited`, then the rest. Show the rows of both arrays in the groups below. Within a group, show the `workers` rows first, then the `tasks` rows.
 - Mark every `tasks` row as a task. Its `key` is the task id, and it stands in place of an issue title: a task has no issue.
-- For each row with `state` `needs-you`, show `key`, `reason` and `detail` (the worker's last message or question). The coach can answer without attaching. Show `session.shortId` so that the coach can attach. A row with the `reason` `not-started` has no session to attach to: treat it as the `not-started` line in "Read the events".
+- For each row with `state` `needs-you`, show `key`, `reason`, `since` and `session.shortId`. When this conversation has not shown that wait yet (the same `key` and `since`), show it as "Show a wait" says, so that the user can answer without attaching. Otherwise say in one line that it is still open. A row with the `reason` `not-started` has no session to attach to: treat it as the `not-started` line in "Read the events".
 - Show `rate-limited` rows next, then the others, with `key`, `state` and `reason`.
-- Wrap-up candidates are the rows where `session.agentsState` is `done`, `failed` or `stopped` and `session.running` is not `true`, and the `workers` rows where `issue.state` is `closed`. Show them in their own list. Beside each candidate, show `detail` when it is not null: the worker's last message, which can end with the number of a pull request that waits for review. A candidate whose `session.agentsState` is `done` and whose `lease.state` is `held` can be a worker that waits between its turns (see "Is a worker running"). Beside each `workers` candidate, show `issue.title` and every entry of `issue.closingPrs` (`number`, `state`, `headRefName`). `issue` is null when the issue is not in the cache; say so and suggest `sync`. Beside each `tasks` candidate, show its task id and say that it is a task. A task needs no merged pull request to be wrapped.
+- Wrap-up candidates are the rows where `session.agentsState` is `done`, `failed` or `stopped` and `session.running` is not `true`, and the `workers` rows where `issue.state` is `closed`. Show them in their own list. Beside each candidate, show `detail` when it is not null: the worker's last message, which can end with the number of a pull request that waits for review. A candidate whose `session.agentsState` is `done` and whose `lease.state` is `held` can be a worker that waits between its turns (see "Is a worker running"): when this conversation has not shown that wait yet, show it as "Show a wait" says too. Beside each `workers` candidate, show `issue.title` and every entry of `issue.closingPrs` (`number`, `state`, `headRefName`). `issue` is null when the issue is not in the cache; say so and suggest `sync`. Beside each `tasks` candidate, show its task id and say that it is a task. A task needs no merged pull request to be wrapped.
 - A candidate is only a candidate. The merge, or for a task the safety check, is proved at wrap-up, not here.
 - Exit 1 with `agents.ok` false: still show the view. Say that liveness and lease refresh did not run, and show `agents.error`. The rows have `session` null.
 - Exit 1 with `agents.ok` true, or no JSON on stdout: the claims database could not be used. Show stderr and stop the overview.
@@ -223,7 +235,7 @@ After `changed`, run `ready` again in the overview form and show the Now group a
 
 ## Watch
 
-The coordinator's `watch` command reads the same view as `status`, once per poll, and prints one line each time a worker starts to need the coach. The skill runs it under the Monitor tool, so each line reaches this session as an event. The coach learns about a waiting worker without a manual `status`. While a worker is running, keep one watch running (rule 14).
+The coordinator's `watch` command reads the same view as `status`, once per poll, and prints one line each time a worker starts to need the coach. The skill runs it under the Monitor tool, so each line reaches this session as an event. The coach learns about a waiting worker without a manual `status`. While a worker is running, keep one watch running (rule 14), until the user seems away (see "At the end of a run").
 
 ### Is a worker running
 
@@ -251,19 +263,31 @@ node "${CLAUDE_PLUGIN_ROOT}/cli/bin/gvt-fleet.mjs" --workspace "${CLAUDE_PROJECT
 
 Pass `cursor` exactly as the line gave it. It is a date and time. When it holds any character other than letters, digits, `-`, `:`, `.` and `+`, do not pass it: follow "When the watch ends early" instead.
 
-Say to the coach that the watch is running, and that it does not extend leases. The skill runs `status`, which does, at the end of every run.
+Say to the coach that the watch is running, and that it does not extend leases. The skill runs `status`, which does, at the end of every run, the run that stops the watch included.
 
 ### Read the events
 
 Each stdout line of the command is one JSON object. Read `event`.
 
-- `needs-you`: a worker started to wait. Show `key`, `reason`, `detail` and `since`. `key` is `owner/name#N` for an issue worker, or the task id for a task worker. `reason` is `turn-ended`, `notification:<type>`, `error:<e>`, `agents:blocked`, `agents:done` or `not-started`. `not-started` means that the worker's session failed before its first turn and has no worktree folder, so nothing was done: show `detail`, which names the `claude logs` command that shows why, and offer "Dropping the work", then a new dispatch once the cause is fixed. `agents:done` means that the agents list shows the worker's session `done` while its claim or task lease is still held: the session ended its turn and can be waiting for the coach, or it ended for good. A turn end already shown for the same `key` and `since` is not shown again with `agents:done`. `detail` is one line, the end of the worker's last message, at most 160 characters. When `detail` is `""`, the worker has none. When the coach wants the whole message, or the short id to attach, run `status` and show the row whose `key` is that `key` (in `workers` or `tasks`), with `detail` and `session.shortId`. Do nothing else for the worker (rule 14).
+- `needs-you`: a worker started to wait. Show `key`, `reason` and `since`, and then the wait with its context (see "Show a wait"). `key` is `owner/name#N` for an issue worker, or the task id for a task worker. `reason` is `turn-ended`, `notification:<type>`, `error:<e>`, `agents:blocked`, `agents:done` or `not-started`. `not-started` means that the worker's session failed before its first turn and has no worktree folder, so nothing was done: show `detail`, which names the `claude logs` command that shows why, and offer "Dropping the work", then a new dispatch once the cause is fixed. `agents:done` means that the agents list shows the worker's session `done` while its claim or task lease is still held: the session ended its turn and can be waiting for the coach, or it ended for good. A turn end already shown for the same `key` and `since` is not shown again with `agents:done`. `detail` is one line, the end of the worker's last message, at most 160 characters. When `detail` is `""`, the worker has none. Do nothing else for the worker (rule 14).
 - A ready side pull request reaches the coach this way. A worker dispatched with the coordinator's prompt starts a background poll of a ready side pull request, reports it in its own last message, ends that message with the number of the pull request, sends no message to another session, and waits. Its turn ends, so the watch prints a `needs-you` line, with the reason `turn-ended`, or `agents:done` when the agents list already shows the session `done`. `detail` keeps the end of that message, so it ends with the number. When `detail` ends with a pull request number, say that the worker reports a side pull request ready for review, with its number. The coach reviews it, and the user merges it on GitHub (rule 15). The worker's poll ends at the merge and starts its next turn. When the user says that it merged, send the merge notice (see "The merge notice"). The wait before the finish turn, after the retro, reaches the coach the same way. The end of the finish turn reaches the coach the same way, with the number of the final pull request.
 - A triage, release or groom task worker starts no poll. When a side pull request is ready, it reports it in its own last message of the turn, ends that message with the number of the pull request, sends no message to another session, and waits for the message that says it merged. So when the user says that it merged, send the merge notice: nothing else wakes that worker. At the end of its task, its last message ends with the number of the final pull request, or says that no retro change was approved. A release worker says later that the tag and the marketplace ref are read back.
-- A wait can be reported twice, once in each of two runs. When `key` and `since` equal those of a line already shown, say that it is a repeat.
+- A wait can be reported twice, once in each of two runs. When `key` and `since` equal those of a wait already shown in this conversation, do not show it again (rule 21).
 - `watch-end`: the run ended. Go to "At the end of a run".
 
 The command writes `claude agents unavailable: <error>` on stderr when it cannot read the agents list. Monitor does not turn stderr into an event. `agentsErrors` on the `watch-end` line counts those polls.
+
+### Show a wait
+
+Show each wait once, with the context that the user needs to answer it from this session. Run `show-worker.mjs` for the worker (see "show") and show from its output:
+
+- the worker's whole last message, not `detail`, which holds only its end;
+- the questions of a pending AskUserQuestion, with every option;
+- when the question is about a change, the pull request that it names, with its state and checks, or the diff stat of the worker's commits.
+
+Then ask the user for the answer, once (rule 21). When the user answers, go to "Pass on an answer". Remember in this conversation the `key` of the wait and the `since` that the script printed: "Pass on an answer" needs that `since`, and a wait with both the same is not shown again. A line with the reason `agents:blocked` has its own `since`, the time of the poll, so take the `since` of the script there too.
+
+For the reason `not-started` the worker has no message and no commit: show `detail` as "Read the events" says, and do not run the script.
 
 ### At the end of a run
 
@@ -272,7 +296,25 @@ On the `watch-end` line:
 1. When `agentsErrors` is above 0, say that the agents list could not be read in `agentsErrors` of the `polls` polls. A wait that only the agents list shows (`agents:blocked`) can be missing for those polls.
 2. Run `status` in the overview form. It extends the lease of every live worker. On exit 1 with `agents.ok` false, go on. On exit 1 with no JSON or with `agents.ok` true, on exit 2 or on exit 64, show stderr and start no new watch.
 3. When no worker is running, say that the watch stopped because no worker is running. Start no new watch.
-4. Otherwise, start the next run with `--since <cursor>`, with the `cursor` of the `watch-end` line.
+4. When the user seems away, start no new run. The user seems away when all four of these hold:
+   - at least one wait was open when the run started. Read it from the `status` of the previous `watch-end`, or, for the first run, from the last `status` before the run;
+   - each of those waits is still open in the `status` of step 2: its row still waits, with the same `since`;
+   - the run printed no `needs-you` line, other than a repeat of a wait already shown (the same `key` and `since`). A worker with the reason `not-started` gives such a repeat in every run;
+   - the user sent no message in this conversation during the run.
+
+   Say that the watch stopped because the user seems away, and name the open waits in one line. Say that the user's next message, or the overview, starts it again, and what happens to the leases (see "While the watch is stopped").
+5. Otherwise, start the next run with `--since <cursor>`, with the `cursor` of the `watch-end` line.
+
+An open wait is a row with `state` `needs-you`, or a row whose `session.agentsState` is `done` and whose `lease.state` is `held` (the `agents:done` wait). The second kind counts: a worker that waits for the merge of its final pull request is often such a row.
+
+A wait is answered, and is not open any more, when one of these holds:
+
+- its row left that state, or has a new `since`;
+- the watch printed a new `needs-you` line for the same `key`;
+- this skill sent the worker a message for it (an answer, a merge notice, a finish turn, an ownership list or the start of a direct session). The row keeps `needs-you` and the old `since` until the worker's next turn ends, because the coordinator records no event when a turn starts;
+- `session.agentsState` is `working` and `reason` is `turn-ended`: the worker is inside a new turn, for example after its own poll saw a merge.
+
+When no wait was open at the start of the run, because every worker was working, the first condition fails and the watch goes on.
 
 Show the `status` rows only when the coach asks. Its waits were already reported as events.
 
@@ -285,13 +327,19 @@ Monitor reports when the command ends. When it ends without a `watch-end` line:
 
 When the coach runs the overview again after a gap, step 4 starts a watch if none runs.
 
+### While the watch is stopped
+
+After a stop because the user seems away, the next message of the user starts the watch again, whatever the message says. Run `status`, show each wait that this conversation has not shown yet, and, when a worker is running, start a watch without `--since`: the waits that began while no watch ran show in that `status`. The overview does the same.
+
+The `status` of the last `watch-end` extended the leases. No `status` runs after it, so the held leases lapse after `leaseMinutes` of `config/repos.json` (120 when it is not set). The next `status` revives the lease of a worker whose session is live. A lease whose session is not live stays expired, and the coordinator's `expire` command, which the coach runs outside this skill, releases it.
+
 ### Stop the watch
 
-The watch stops when no worker is running:
+The watch stops when no worker is running, when the user seems away, or when the coach asks:
 
-- At the end of a run (see above).
+- At the end of a run, when no worker is running or the user seems away (see "At the end of a run").
 - After `wrap` returns `wrapped`, or `release` returns `released`, run `status`. When no worker is running, stop the watch's Monitor with TaskStop and say that the watch stopped.
-- When the coach asks to stop the watch, stop its Monitor with TaskStop. Start no new watch until the coach asks for one or runs the overview again.
+- When the coach asks to stop the watch, stop its Monitor with TaskStop. Start no new watch until the coach asks for one or runs the overview again. Another message of the user does not start it: that holds only after a stop because the user seems away.
 
 ## dispatch `<ref>` `[prompt]`
 
@@ -341,7 +389,7 @@ The links that readiness settles need no check. An open `Blocked by` blocker or 
    A body or comment names B with `#N` (when B is in A's repository), `owner/name#N`, or B's URL. A reference in a code block or a quote is not a link.
 4. **The groups.** The linked group of `<ref>` is `<ref>`, every issue of the set that is linked to it, every issue of the set that is linked to one of those, and so on. When the group holds only `<ref>`, go on to step 1 of `dispatch`.
 5. **Show the group.** Show each issue of the group with its `key`, its title, and whether a worker runs on it (with `session.shortId`) or it waits for dispatch. Under it, show each link: the two issues, where it is (the body, or the comment and its date) and the line. Then ask the coach to choose one of the two below. Dispatch nothing in the group until the coach chooses (rule 18).
-   - **One worker for the group.** The coach names the worker: an issue of the group to dispatch, or a worker of the group that runs already. That worker does the work of every issue of the group, and its final pull request closes them all. The skill dispatches only that issue, with `--also <key>` for each other issue of the group: the coordinator adds the group sentence to the worker's prompt. When the worker runs already, the skill dispatches nothing and writes the group text for the coach to send (see "Later versions").
+   - **One worker for the group.** The coach names the worker: an issue of the group to dispatch, or a worker of the group that runs already. That worker does the work of every issue of the group, and its final pull request closes them all. The skill dispatches only that issue, with `--also <key>` for each other issue of the group: the coordinator adds the group sentence to the worker's prompt. When the worker runs already, the skill dispatches nothing and sends that worker the group text (see "Later versions").
    - **An ownership list.** The coach says who owns what. The skill writes it as a list and shows it to the coach to confirm (see "The ownership list"). Then it dispatches the issues of the group one at a time (rule 2), each with `--owners-file`, `--owners-version` and a `--group <key>` for each other issue of the group: the coordinator adds the ownership sentence to the worker's prompt. A worker of the group that runs already gets the list as a later version (see "Later versions").
 6. **A prompt from the coach.** The coordinator adds the group sentence or the ownership sentence at the end of a prompt that the coach gives too. Say so before the dispatch.
 
@@ -363,17 +411,17 @@ Write the list as one line: `<key> owns <item>, <item>; <key> owns <item>`. Writ
 
 ### Later versions
 
-A later version reaches a running worker through the coach, not the skill: the skill sends a worker only the merge notice and the finish turn (rule 19). A worker sends no message to another session (step 4 of the worker's prompt).
+The skill sends a later version to each running worker of the group, after the user confirms it (rules 18 and 19). A worker sends no message to another session (step 4 of the worker's prompt).
 
-When the coach changes the list, or a worker reports that it needs an item that the list gives to another worker or does not name, the skill writes the next version. The skill writes it only after the coach says who owns the item. The new version is the whole list, not the change, and its number is one higher. Show it to the coach with the `session.shortId` of each running worker of the group, from `status`, and with this text to send:
+When the coach changes the list, or a worker reports that it needs an item that the list gives to another worker or does not name, the skill writes the next version. The skill writes it only after the coach says who owns the item. The new version is the whole list, not the change, and its number is one higher. Show it to the coach with the `session.shortId` of each running worker of the group, from `status`, and with this text:
 
 ```
 Ownership list version <n>, for the workers of <keys>: <list>. It replaces every earlier version, and every relay of one from another worker. Edit only what it gives you. Say version <n> in your next last message.
 ```
 
-The coach sends the text in each worker's session (`claude attach <session.shortId>`). The worker says the number in its next last message, so the coach can see that the version arrived. A worker of the group that is not dispatched yet gets the new version in its prompt.
+On the coach's yes, send the text to each of these workers with the SendMessage tool, to the session that the row's `worktree` names, as in step 2 of "The merge notice". When a row has no `worktree`, or SendMessage fails or finds no session of that name, show the error and give the coach the text to send in that worker's session (`claude attach <session.shortId>`). The worker says the number in its next last message, so the coach can see that the version arrived. A worker of the group that is not dispatched yet gets the new version in its prompt.
 
-For the choice of one worker for a group whose worker runs already, the text to send is this, with `<ref>` set to that worker's issue and `<other keys>` to the other issues of the group:
+For the choice of one worker for a group whose worker runs already, send that worker this text the same way, with the same fallback. The coach's choice of that worker is the yes. Write it with `<ref>` set to that worker's issue and `<other keys>` to the other issues of the group:
 
 ```
 You also do the work of <other keys>, which triage linked to <ref>, in this worktree and on side branches. The final pull request also says Fixes <other key> for each of them, or Refs instead of Fixes for an issue that stays open.
@@ -437,7 +485,57 @@ Run this when the coach asks what a worker last said, or why it waits. It reads 
 node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/worker-messages.mjs" <shortId> [<n>]
 ```
 
-`<shortId>` is the `session.shortId` of the worker's row in `status` (a full session id also works). The script prints `transcript: <path>` and the worker's last `<n>` assistant messages (2 when `<n>` is left out), each with its time, and marks a message that waits on an AskUserQuestion. It exits 1 when the id matches no transcript or more than one. Show the output as it stands. Do not answer the worker's question for the user.
+`<shortId>` is the `session.shortId` of the worker's row in `status` (a full session id also works). The script prints `transcript: <path>` and the worker's last `<n>` assistant messages (2 when `<n>` is left out), each with its time, and marks a message that waits on an AskUserQuestion. It exits 1 when the id matches no transcript or more than one. Show the output as it stands. Do not answer the worker's question for the user (rule 20).
+
+## show `<ref | task id>`
+
+Run this when the coach asks what one worker has done or waits for, and for each new wait (see "Show a wait"). It needs no attach, so it also works from a remote device and for a worker whose session lost Remote Control.
+
+```
+node "${CLAUDE_PLUGIN_ROOT}/skills/coach/scripts/show-worker.mjs" --workspace "${CLAUDE_PROJECT_DIR}" <ref | task id>
+```
+
+The script reads `status`, the worker's transcript, the git refs of its worktree and the pull requests on GitHub. It writes nothing in the worktree, in the base clone or on GitHub, and it fetches nothing, so the refs can be older than GitHub. It prints these parts:
+
+- `worker`, `state` with its reason, `waits` (`yes` or `no`), `since` and `session` (the short id);
+- the worker's whole last message, and the questions of a pending AskUserQuestion with their options;
+- `input after that message`, when the worker's session got input after it: `human` (typed in the session), `peer` (a message from another session) or `task-notification` (a background command ended, such as its poll). The worker is then in a new turn, also when `waits` says `yes`;
+- the commits of the worktree branch since its merge base with the default branch, and their diff stat. When the worker has a side branch checked out, the commits and the diff stat of that branch too;
+- the side pull requests into the worktree branch, and the pull requests from it (the final one), each with its state and checks.
+
+A part that the script could not read says `not read: <why>`: show that line. When the coach asked for the worker, show the output and add one line that says what the worker does next, from its last message, or that the message does not say. The script exits 0 when it printed the report, 1 when `status` cannot be read or has no such worker, and 64 on usage. On 1 and 64, show stderr.
+
+## Pass on an answer
+
+Run this when the user answers, in this conversation, a wait of a worker that this skill showed. The worker's prompt says that the coach is its only channel to the user, and that a message in the form below is the user's own answer, an approval included.
+
+1. Settle which wait the user answers. When more than one wait is open and the words fit more than one, ask the user which. When only part of the message is for the worker, take that part, word for word.
+2. Run `show-worker.mjs` again for the worker. It reads `status` at that moment. Send only when it prints `waits: yes`, the same `since` as when the wait was shown, and no `input after that message`. Otherwise the wait is over, for example because the user answered in the worker's session: send nothing, say so, and show the new wait when there is one.
+3. When the `reason` is `notification:permission_prompt` with no pending AskUserQuestion, or `agents:blocked`, the worker waits on a permission prompt or another dialog, which a message cannot answer. Send nothing. Say so and show `claude attach <session.shortId>`.
+4. Send this text with the SendMessage tool, to the session that the row's `worktree` names, as in step 2 of "The merge notice". `<since>` is the `since` that the script printed. The user's words go in unchanged: do not summarize, correct, translate or add to them, and never answer for the user (rule 20).
+
+```
+Answer from the user, passed on unchanged by the coach, for your wait of <since>: <the user's words>
+```
+
+5. Say that the answer was sent. The wait now counts as answered. Send no second answer for the same `since`: the worker ignores it. When the user wants to change an answer that was sent, offer a direct session (see "direct").
+6. When the row has no `worktree`, or SendMessage fails or finds no session of that name, show the error and give the user the whole text to send in the worker's session (`claude attach <session.shortId>`).
+
+A worker can decline an approval that was passed on: one dispatched before the plugin had this rule, or with the coach's own prompt for an issue, has no such rule in its prompt, and Claude Code itself tells a session that a message from another session is not the user's approval. Then do not send it again or argue with the worker: say so, and offer a direct session. When an AskUserQuestion stays pending after the answer was sent, the message did not answer the dialog: show `claude attach <session.shortId>`.
+
+## direct `<ref | task id>`
+
+Run this only when the user asks to work with one named worker directly.
+
+1. Take the worker's row and its session name as in steps 1 and 2 of "The merge notice". Send this text to that name with the SendMessage tool:
+
+```
+The user will work with you directly in your session. Pause, and take the user's input in your session as the user's own until the user says the direct session is over.
+```
+
+2. Show `claude attach <session.shortId>`, and say that the direct session ends when the user tells the worker that it is over. When SendMessage fails or finds no session of that name, show the error and give the user the text to send first in the worker's session.
+3. Remember the direct session in this conversation. Until it ends, pass on no answer to that worker, and do not ask the user here to answer its waits: the user answers them in the worker's session.
+4. At the end, the worker writes in its last message what was decided, and the watch shows that message as a wait. Show it (see "Show a wait"). Do not pass on an answer to a question that the direct session settled.
 
 ## releases `[<owner/name> …]`
 
@@ -715,7 +813,7 @@ This skill was written for `coach.contract: 2`. The preflight refuses any other 
 |---|---|
 | `check-config` | `coach.contract`, `coach.workspaceRepo` |
 | `sync` | `errors`, `stopped.reason`, `stopped.resetAt` |
-| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `worktree`, `session.agentsState`, `session.running`, `session.shortId`, `lease.state`, `path`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].path`, `tasks[].session.agentsState`, `tasks[].session.running`, `tasks[].session.shortId` |
+| `status` | `agents.ok`, `agents.error`, `workers[].key`, `state`, `reason`, `detail`, `since`, `questions`, `worktree`, `session.agentsState`, `session.running`, `session.shortId`, `lease.state`, `path`, `issue.title`, `issue.state`, `issue.closingPrs`, `tasks[].key`, `tasks[].state`, `tasks[].reason`, `tasks[].detail`, `tasks[].since`, `tasks[].questions`, `tasks[].worktree`, `tasks[].lease.state`, `tasks[].path`, `tasks[].session.agentsState`, `tasks[].session.running`, `tasks[].session.shortId` |
 | `watch` | `event`, `key`, `reason`, `detail`, `since`, `cursor`, `polls`, `agentsErrors` |
 | `ready` | `ready[].key`, `ready[].title`, `untriaged[].repo`, `untriaged[].count`, `untriaged[].keys`, `untriaged[].onlyReason`, `now[].key`, `now[].title`, `now[].ready`, `now[].reasons`, `next[].repo`, `next[].count`, `issues[].key`, `issues[].title`, `issues[].ready` |
 | `class` | `status`, `class`, `previous`, `reason` |

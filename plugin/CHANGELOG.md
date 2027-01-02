@@ -7,8 +7,18 @@ and follows [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **`/gvt-fleet:coach show <ref | task id>`** shows what one worker waits for and what it has done, without attaching: its whole last message, the options of a pending question, the commits of its worktree branch with their diff stat, and its pull requests with their state and checks. It writes nothing in the worktree, in the base clone or on GitHub, and needs no permission (#340).
+- **The coach passes the user's answer on to a worker.** The user answers a wait in the coach session, and the skill sends the words unchanged, once, and only while the worker still waits with the same `since`. It never answers for the user (#330).
+- **`/gvt-fleet:coach direct <ref | task id>`** starts a direct session: the worker pauses and takes the user's input in its own session, and the skill shows the attach command (#330).
+
 ### Changed
 
+- **The watch stops when the user seems away.** At the end of a run, the coach skill starts no new run when a wait was open at its start, every such wait is still open, no new wait came, and the user wrote nothing. Before, it started a run every 25 minutes and reported the same waits all night. The user's next message starts the watch again. While it is stopped, no lease is extended (#314).
+- **The coach skill sends a new ownership list and the group text itself,** after the user confirms them. Before, the user pasted them into each worker's session (#330).
+- **The coach skill shows each wait once, with its context, and asks each of its own questions once** (#330).
+  - **Consumers:** the contract number does not change. The skill now reads `since` and `questions` of `status`.
 - **A worker reaches the user through the coach only.** The default prompt, the finish turn and the rule that ends every task prompt now say that the worker puts each question, proposal and request for approval in its own last message for the coach, and waits. It does not ask in its own session. A message that starts with `Answer from the user, passed on unchanged by the coach, for your wait of <time>:` is the user's own answer, an approval included, and a later one for the same wait is ignored. The worker takes input typed in its session as an answer only during a direct session, which a message from the coach starts (#330).
   - **Consumers:** the contract number does not change. A worker that runs already keeps its old prompt. A prompt that you give for an issue is passed as it is, without this rule.
 - **The triage, release and groom prompts say how the worker reports a ready pull request.** It reports it in its own last message of the turn, ends that message with the number, waits, and sends no message to another session. The end of the task is reported the same way. Before, the prompts said only "tell the coach" (#353).

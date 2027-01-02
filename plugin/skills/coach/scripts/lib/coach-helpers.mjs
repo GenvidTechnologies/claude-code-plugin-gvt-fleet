@@ -8,13 +8,13 @@ import { REPORT_END, REPORT_SIDE_PR } from '../../../../cli/lib/worker-prompt.mj
 const lower = (s) => String(s ?? '').toLowerCase();
 
 /** The repository (owner/name) of an issue key owner/name#N or a task key owner/name@slug. */
-function repoOfKey(key) {
+export function repoOfKey(key) {
   const m = /^([^/\s#@]+\/[^/\s#@]+)[#@]/.exec(String(key ?? ''));
   return m ? m[1] : null;
 }
 
 /** The branch of a status row: the row's own `branch`, else worktree-<worktree name>. */
-function branchOfRow(row) {
+export function branchOfRow(row) {
   if (typeof row?.branch === 'string' && row.branch !== '') return row.branch;
   if (typeof row?.worktree === 'string' && row.worktree !== '') return `worktree-${row.worktree}`;
   return null;
@@ -182,6 +182,79 @@ export function lastMessages(jsonl, n = 1) {
     }
   }
   return out.slice(-n);
+}
+
+/** The `status` rows that `target` names: a full key (owner/name#N or a task id), or its short form with no owner. */
+export function findWorkerRow(rows, target) {
+  const want = lower(target);
+  return (Array.isArray(rows) ? rows : []).filter((r) => {
+    const key = lower(r?.key);
+    return key === want || (!want.includes('/') && key.endsWith(`/${want}`));
+  });
+}
+
+/**
+ * Does a `status` row wait for the coach? It does when it is `needs-you`, or when the agents list shows its session
+ * `done` while its lease is held: a worker between its turns, for example one that waits for a merge. `watch` counts the
+ * same rows as waits.
+ */
+export function isWaiting(row) {
+  return row?.state === 'needs-you' || (row?.state === 'done' && row.reason === 'agents:done' && row.lease?.state === 'held');
+}
+
+/** The questions of an AskUserQuestion, one line for each question and each option. An option is a label or {label, description}. */
+export function questionLines(questions) {
+  return questions.flatMap((q) => [
+    `${q.header ? `${q.header}: ` : ''}${q.question}${q.multiSelect ? ' (more than one answer)' : ''}`,
+    ...(Array.isArray(q.options) ? q.options : []).map((o) => (typeof o === 'string' ? `  - ${o}` : `  - ${o?.label}${o?.description ? `: ${o.description}` : ''}`)),
+  ]);
+}
+
+/**
+ * The end of a session transcript (its .jsonl text): { text, at, questions, input }.
+ *   text, at    the last assistant message that has text, whole, and its time; null when there is none
+ *   questions   the questions of an AskUserQuestion call that has no result yet, else null
+ *   input       { kind, at } of the last input after the last assistant entry, else null. `kind` is the origin that
+ *               Claude Code records (`human`, `peer` for another session, `task-notification` for a background command),
+ *               or `input` when it records none. A tool result and a reminder that Claude Code adds are not input.
+ * The input matters because the hook records no event when a turn starts: until that turn ends, `status` still shows the
+ * worker as waiting, with the `since` of the message that was already answered.
+ */
+export function lastTurn(jsonl) {
+  const turn = { text: null, at: null, questions: null, input: null };
+  let textId;
+  let askId = null;
+  for (const line of String(jsonl).split('\n')) {
+    if (!line.trim()) continue;
+    let j;
+    try {
+      j = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (j?.isSidechain === true) continue;
+    const content = j?.message?.content;
+    if (j?.type === 'assistant' && Array.isArray(content)) {
+      turn.input = null;
+      for (const b of content) {
+        if (b?.type === 'text' && typeof b.text === 'string' && b.text.trim()) {
+          const id = j.message.id;
+          turn.text = id !== undefined && id === textId ? `${turn.text}\n${b.text}` : b.text;
+          turn.at = j.timestamp ?? null;
+          textId = id;
+        } else if (b?.type === 'tool_use' && b.name === 'AskUserQuestion' && Array.isArray(b.input?.questions)) {
+          turn.questions = b.input.questions;
+          askId = b.id;
+        }
+      }
+    } else if (j?.type === 'user') {
+      const blocks = Array.isArray(content) ? content : [];
+      if (turn.questions && blocks.some((b) => b?.type === 'tool_result' && b.tool_use_id === askId)) turn.questions = null;
+      const typed = typeof content === 'string' || blocks.some((b) => b?.type === 'text');
+      if (typed && (j.origin?.kind || j.isMeta !== true)) turn.input = { kind: j.origin?.kind ?? 'input', at: j.timestamp ?? null };
+    }
+  }
+  return turn;
 }
 
 /**

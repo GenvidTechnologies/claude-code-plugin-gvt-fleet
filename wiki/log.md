@@ -6,6 +6,8 @@ Add newest first. Never edit or remove a prior entry. If a past entry needs a co
 
 ## 2027-01-01
 
+* **Creation**: `wiki/decisions/0035-the-coach-session-is-the-one-channel-between-the-user-and-a-worker.md` (#330), listed in the decisions index. It amends record 0030, which now points to it. No `raw/` capture drove this run: the source is #330 and the staged change to the coach skill.
+* **Update**: `wiki/skill-scripts.md` and `wiki/coordinator/coach-skill-contract.md` (#330, #340). The new script `show-worker.mjs` has a section, and the skill reads `since` and `questions` of `status`. No `raw/` capture drove this run: the source is the staged change to the script and the skill.
 * **Update**: `wiki/coordinator/workers.md` (#330, #353). The default prompt and the task rule make the coach the one channel between the user and a worker, with a fixed form for an answer that the coach passes on, and a direct session. No `raw/` capture drove this run: the source is the staged `plugin/cli/lib/worker-prompt.mjs`.
 * **Creation**: `wiki/decisions/0034-judge-and-delete-the-side-branches-of-a-worker-commit-by-commit.md` (#119, #120, #128). It amends records 0011, 0012, 0014, 0016 and 0026, which now point to it. No `raw/` capture drove this run: the source is the plan approved on 2027-01-01 and the probes the record quotes.
 * **Update**: `wiki/coordinator/worktrees.md` and `wiki/coordinator/coach-skill-contract.md` (#119, #120, #128). `wrap` judges and deletes side branches, with the new key `deletedBranches`. The follow-up texts that named #119 and #120 are gone.

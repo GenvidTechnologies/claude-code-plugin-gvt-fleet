@@ -128,6 +128,22 @@ Lists, for each base clone under `<workspace>/repos/`, what is on the default br
 - Evidence: one line per repository, `<repo>  tag=<last tag or ->  ahead=<commits since it>  declared=<version> (<file>)`. The version is the one that the default branch declares in `plugin/.claude-plugin/plugin.json`, `.claude-plugin/plugin.json` or `package.json`. `ahead=0` means nothing to release. A declared version above the tag usually means that the cycle's version bump landed and the release was not cut.
 - Exit codes: 0 listed, 1 the config or the workspace could not be read, 64 usage.
 
+### show-worker.mjs
+
+```
+node show-worker.mjs [--workspace <folder>] <owner/name#N | short#N | task id>
+```
+
+Read-only. Prints what one worker waits for and what it has done, so that the user can answer from the coach session (#340). It runs `status`, which extends the leases as always, and writes nothing in the worktree, in the base clone or on GitHub. It runs no fetch, and it sets `GIT_OPTIONAL_LOCKS=0`, so that no read refreshes the index of a worktree where the worker runs git. The parts:
+
+- The `status` row: `worker`, `state`, `waits`, `since` and `session`. `waits` is `yes` for the rows that [`watch`](coordinator/workers.md#gvt-fleet-watch) counts as waits.
+- `== last message`: the whole last assistant message of the session transcript, found as `worker-messages.mjs` finds it, and `== pending AskUserQuestion` with each question and option. When the transcript cannot be read, it shows the end of the message that `status` keeps.
+- `== input after that message`: the kind and the time of an input that the session got later. The kind is the origin that Claude Code writes in the transcript: `human`, `peer` (another session) or `task-notification` (a background command ended). The hooks record no event at the start of a turn, so only this line shows that a row with `waits: yes` is already in a new turn.
+- `== commits of <branch>`: the commits and the diff stat of the worktree branch since its merge base with the default branch, at most 50 commits. It reads the remote-tracking ref when that one holds the local branch, because a side pull request merges on GitHub only. When another branch is checked out, its commits that the worktree branch does not have, and their diff stat, follow.
+- `== side pull requests into <branch>` and `== pull requests from <branch>`: number, state, the verdict of the checks with the names of the failed ones, title, head branch and URL.
+
+A part that cannot be read prints `not read: <why>`, and the other parts still print. Exit codes: 0 printed, 1 `status` could not be read or it has no such worker, or more than one, 64 usage.
+
 ### worker-messages.mjs
 
 ```
